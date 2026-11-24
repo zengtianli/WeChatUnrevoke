@@ -165,10 +165,11 @@ if [ "$CONFIG" = "Release" ]; then
   if [ -z "$PREBUILT_ENGINE" ]; then strip -x -S "$APP/Contents/Resources/wechattweak" 2>/dev/null; fi
 fi
 # ── 命令行 unrevoke：给 Agent 用，与界面同一个引擎、补丁库与偏好域；源码在 cli/ ──────────────
-# 与 GUI 共用 Sources/ 里的写入记录与生命周期层；对照由 tests/test_dispatcher.py 钉住。
+# 与 GUI 共用 Sources/ 里的写入记录、生命周期层与应用快捷键（unrevoke shortcuts）；对照由 tests/test_dispatcher.py 钉住。
 CLI_SOURCES=("$DIR/cli/main.swift" "$DIR/cli/WeChatProcessControl.swift" "$DIR/cli/UnrevokeLifecycle.swift"
   "$DIR/Sources/WriteHistory.swift" "$DIR/Sources/ProductLifecycle.swift" "$DIR/Sources/AppConfiguration.swift"
-  "$DIR/Sources/AppLifecycle.swift" "$DIR/Sources/AppLifecycleUI.swift" "$DIR/Sources/AppLifecycleCLI.swift")
+  "$DIR/Sources/AppLifecycle.swift" "$DIR/Sources/AppLifecycleUI.swift" "$DIR/Sources/AppLifecycleCLI.swift"
+  "$DIR/Sources/AppShortcuts.swift")
 CLI_OUT="$DIR/build/cli-$CONFIG"
 rm -rf "$CLI_OUT"; mkdir -p "$CLI_OUT"
 CLI_OPT=-Onone

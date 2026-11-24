@@ -8,6 +8,7 @@
 // 与 GUI 源码（~/Apps/unrevoke/Sources/Engine.swift、ViewModel.swift、ContentView.swift）的对应由
 // tests/test_dispatcher.py 钉住：参数、键名、补丁库规则或按钮门槛一边改了另一边没跟，测试就失败。
 // 由 build.sh 编译进包（与 GUI 共用 Sources/ 里的生命周期与写入记录源码）。
+import AppKit
 import Darwin
 import Foundation
 
@@ -143,9 +144,11 @@ func iso(_ date: Date?) -> Any {
     return formatter.string(from: date)
 }
 
-func usageError(_ message: String, json: Bool, help: String) -> Never {
+/// structured：新命令（shortcuts）按约定给 {"ok": false, "error": {"code", "message"}}；老命令保持原有的扁平形状。
+func usageError(_ message: String, json: Bool, help: String, structured: Bool = false) -> Never {
     if json {
-        emit(["ok": false, "error": "usage", "message": message, "exit_code": Int(Code.usage)])
+        emit(structured ? ["ok": false, "error": ["code": "usage", "message": message], "exit_code": Int(Code.usage)]
+                        : ["ok": false, "error": "usage", "message": message, "exit_code": Int(Code.usage)])
     } else {
         warn("unrevoke: " + message + "\n\n" + help)
     }
@@ -162,7 +165,7 @@ struct Parsed {
 /// 只认列出的开关（flags）与带值选项（options：写法 → 规范名），`--` 之后都算位置参数；其余一律按
 /// 用法错误退出 2。以前未知参数会被悄悄忽略，Agent 会以为拼错的开关已经生效。
 func parse(_ args: [String], flags known: Set<String>, options: [String: String] = [:],
-           positionals limit: Int = 0, help: String) -> Parsed {
+           positionals limit: Int = 0, help: String, structured: Bool = false) -> Parsed {
     let json = args.contains("--json")
     var parsed = Parsed()
     var index = 0
@@ -183,19 +186,19 @@ func parse(_ args: [String], flags known: Set<String>, options: [String: String]
             name = String(arg[..<equals])
             inline = String(arg[arg.index(after: equals)...])
         }
-        guard let canonical = options[name] else { usageError("未知参数 \(arg)", json: json, help: help) }
+        guard let canonical = options[name] else { usageError("未知参数 \(arg)", json: json, help: help, structured: structured) }
         // 取值不能空，也不能是下一个开关：`patch -a --json` 以前把 "--json" 当成了路径（以 64 退出、不出 JSON）。
         // 真要以 - 开头的取值写成 --app=<值>。
         let value = inline ?? (index < args.count ? args[index] : nil)
         guard let value, !value.isEmpty, inline != nil || !value.hasPrefix("-") || value == "-" else {
-            usageError("\(name) 缺少取值", json: json, help: help)
+            usageError("\(name) 缺少取值", json: json, help: help, structured: structured)
         }
         if inline == nil { index += 1 }
         parsed.values[canonical] = value
     }
     if parsed.positionals.count > limit {
         let extra = parsed.positionals.dropFirst(limit).joined(separator: " ")
-        usageError("多余的参数：\(extra)", json: json, help: help)
+        usageError("多余的参数：\(extra)", json: json, help: help, structured: structured)
     }
     return parsed
 }
@@ -263,6 +266,33 @@ func setPref(_ value: Any?, _ key: String) {
     guard let defaults = suite else { die("unrevoke: 写不了偏好域 \(prefsDomain)", Code.failed) }
     if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
     defaults.synchronize()
+}
+
+func preferences() -> UserDefaults {
+    if suite == nil { suite = UserDefaults(suiteName: prefsDomain) }
+    guard let defaults = suite else { die("unrevoke: 写不了偏好域 \(prefsDomain)", Code.failed) }
+    return defaults
+}
+
+/// 共享层 config import 用的同一条「配置变了」分布式通知（AppLifecycleCLI.notify 的名字；tests/test_dispatcher.py 钉住）。
+/// 开着的界面由 AppLifecycleCLI.follow 收到后跑 configuration.onChange：ProductSettings.refresh 重读设置窗的开关与快捷键菜单，
+/// 再发 unrevokePreferencesChanged 让 AppModel.reloadPortablePreferences 改用新的防撤回方式与自动重打。
+let followNotificationPrefix = "cyou.tianli.lifecycle.configuration-changed."
+
+/// 告诉开着的界面偏好变了；返回是否发出。只在写的是界面那一份偏好域时发到界面的频道（包名）；测试的沙盒偏好域
+/// 只在显式给了 APP_LIFECYCLE_FOLLOW_CHANNEL 时发到那个私有频道，绝不打扰本机真在运行的界面。
+func announceToGUI() -> Bool {
+    let channel: String
+    if let explicit = nonEmpty(env["APP_LIFECYCLE_FOLLOW_CHANNEL"]) {
+        channel = explicit
+    } else if prefsDomain == guiDomain, env["APP_LIFECYCLE_SUPPORT_DIR"] == nil {
+        channel = guiDomain
+    } else {
+        return false
+    }
+    DistributedNotificationCenter.default().postNotificationName(Notification.Name(followNotificationPrefix + channel),
+                                                                 object: nil, userInfo: nil, deliverImmediately: true)
+    return true
 }
 
 /// 界面管理的那份微信：偏好 weChatPath（界面的测试接缝），否则 /Applications/WeChat.app。
@@ -454,8 +484,9 @@ unrevoke settings — 界面偏好（与界面同一个偏好域、同键名、�
   unrevoke settings set variant <keeptip|silent> [--json]  =「防撤回方式」选择器
   unrevoke settings set auto-repatch <on|off> [--json]     =「微信更新后自动打回补丁」开关
 
-界面开着时，它启动时读到的值留在内存里：命令行写的新值要重开界面才生效，在界面里再拨这个开关会覆盖它。
-「开机自动运行」用 unrevoke login，由同包主程序登记（SMAppService）。
+写入后通知开着的界面（与 config import 同一条通知）：主窗口与「设置」窗口随即改用新值，自动重打也按新值走；
+--json 的 notified 表示通知发出没有（值没变时不发）。
+「开机自动运行」用 unrevoke login，由同包主程序登记（SMAppService）；应用快捷键用 unrevoke shortcuts。
 """
 
 func settingsSnapshot() -> [String: Any] {
@@ -522,13 +553,15 @@ func settingsSet(_ args: [String]) -> Never {
     let readBack: Any? = key == "variant" ? after["variant"] : after["auto_repatch"]
     let verified = (readBack as? NSObject)?.isEqual(value) ?? false
     let gui = after["gui_running"] as? Bool ?? false
+    let notified = verified && changed && announceToGUI()
     result["ok"] = verified
     result["previous"] = previous
     result["value"] = value
     result["changed"] = changed
     result["gui_running"] = gui
+    result["notified"] = notified
     result["note"] = gui && changed
-        ? "界面开着：重开界面后才用新值；在界面里再拨这个开关会覆盖命令行写的值" : NSNull()
+        ? (notified ? "界面开着：已通知它改用新值" : "界面开着，但没有发出通知（测试用的沙盒偏好域）") : NSNull()
     if json { emit(result) } else if verified {
         print("\(key)：\(previous) → \(value)\(changed ? "（已写入 \(prefsDomain)）" : "（未变）")")
         if let note = result["note"] as? String { print(note) }
@@ -536,6 +569,108 @@ func settingsSet(_ args: [String]) -> Never {
         warn("unrevoke settings set：写入后读回不一致（\(key)=\(readBack ?? "nil")）")
     }
     exit(verified ? Code.ok : Code.failed)
+}
+
+// MARK: - shortcuts（「设置」窗口的「应用快捷键」）
+
+let shortcutsHelp = """
+unrevoke shortcuts — 「设置」窗口的「应用快捷键」（同一个偏好域、同一套 AppShortcuts 键与校验）
+
+用法：
+  unrevoke shortcuts [status] [--json]                                  只读：开关、当前组合、可选组合
+  unrevoke shortcuts on|off --yes [--json]                              =「启用重新检查快捷键」开关；关掉保留组合
+  unrevoke shortcuts set cmd-r|shift-cmd-r|option-cmd-r --yes [--json]  =「按键组合」（⌘R / ⇧⌘R / ⌥⌘R，也可直接写这三个符号）
+
+只给窗口里能选的三种组合。值没变时不用 --yes、不写。写入后通知开着的界面（与 config import 同一条通知），
+菜单「操作 › 重新检查」的快捷键随即改用新值。
+--json：{ok, domain, enabled, choice, binding, key, modifiers, choices, description, gui_running}；
+on、off、set 另有 {action, previous: {enabled, choice}, changed, notified}。
+失败给 {"ok": false, "error": {"code", "message"}}：usage（参数不对、组合不在这三种里）与 confirmation_required（缺 --yes）
+以 2 退出；write_failed（写后读回不一致）以 1 退出。
+"""
+
+/// 与 ProductBasics.swift 的 choices、弹出菜单的三个标题同序（tests/test_dispatcher.py 钉住）。
+let shortcutChoices: [(id: String, title: String, binding: AppShortcuts.Binding)] = [
+    ("cmd-r", "⌘R", .init(key: "r", modifiers: .command)),
+    ("shift-cmd-r", "⇧⌘R", .init(key: "r", modifiers: [.command, .shift])),
+    ("option-cmd-r", "⌥⌘R", .init(key: "r", modifiers: [.command, .option])),
+]
+
+func shortcutChoice(_ binding: AppShortcuts.Binding) -> String? {
+    shortcutChoices.first { $0.binding.key == binding.key && $0.binding.modifiers == binding.modifiers }?.id
+}
+
+func shortcutsSnapshot(_ shortcuts: AppShortcuts) -> [String: Any] {
+    let binding = shortcuts.binding
+    let names: [(NSEvent.ModifierFlags, String)] = [(.control, "control"), (.option, "option"), (.shift, "shift"), (.command, "command")]
+    return ["domain": prefsDomain, "enabled": shortcuts.enabled, "choice": shortcutChoice(binding) ?? NSNull(),
+            "binding": shortcuts.comboText, "key": binding.key,
+            "modifiers": names.filter { binding.modifiers.contains($0.0) }.map(\.1),
+            "choices": shortcutChoices.map { ["id": $0.id, "title": $0.title] },
+            "description": shortcuts.descriptionText, "gui_running": guiRunning()]
+}
+
+func shortcutsCommand(_ args: [String]) -> Never {
+    let sub = subcommand(args)
+    let action = sub?.word ?? "status"
+    let json = args.contains("--json")
+    guard ["status", "on", "off", "set"].contains(action) else {
+        usageError("未知动作 \(action)：只有 status、on、off、set", json: json, help: shortcutsHelp, structured: true)
+    }
+    let parsed = parse(sub?.rest ?? args, flags: action == "status" ? ["--json"] : ["--json", "--yes"],
+                       positionals: action == "set" ? 1 : 0, help: shortcutsHelp, structured: true)
+    func fail(_ code: String, _ message: String, _ status: Int32) -> Never {
+        if json {
+            emit(["ok": false, "action": action, "error": ["code": code, "message": message], "exit_code": Int(status)])
+        } else {
+            warn("unrevoke shortcuts \(action)：" + message)
+        }
+        exit(status)
+    }
+    let defaults = preferences()
+    let shortcuts = AppShortcuts(defaults: defaults, action: {})
+    let before = shortcutsSnapshot(shortcuts)
+    if action == "status" {
+        if json { emit(before.merging(["ok": true]) { $1 }) } else {
+            print("重新检查快捷键：\(shortcuts.descriptionText)")
+            print("可选组合：" + shortcutChoices.map { "\($0.id)（\($0.title)）" }.joined(separator: "、"))
+        }
+        exit(Code.ok)
+    }
+    var target: AppShortcuts.Binding?
+    if action == "set" {
+        guard let word = parsed.positionals.first,
+              let choice = shortcutChoices.first(where: { $0.id == word || $0.title == word }) else {
+            usageError("按键组合只能是 cmd-r、shift-cmd-r、option-cmd-r（⌘R、⇧⌘R、⌥⌘R），与「设置」窗口里的三种相同",
+                       json: json, help: shortcutsHelp, structured: true)
+        }
+        target = choice.binding
+    }
+    let current = shortcuts.binding
+    let changed = target.map { $0.key != current.key || $0.modifiers != current.modifiers } ?? (shortcuts.enabled != (action == "on"))
+    guard !changed || parsed.flags.contains("--yes") else {
+        fail("confirmation_required", "会改「设置」窗口的应用快捷键（\(shortcuts.descriptionText)）：确认请加 --yes", Code.usage)
+    }
+    if changed {
+        if let target {
+            // = AppShortcuts.setBinding 去掉只在界面进程里才有的菜单冲突检查与全局注册（命令没有菜单；这三种组合窗口里本来就给）。
+            do { try AppShortcuts.validate(target) } catch { fail("usage", error.localizedDescription, Code.usage) }
+            defaults.set(target.dictionary, forKey: AppShortcuts.bindingKey)
+            defaults.synchronize()
+        } else {
+            shortcuts.setEnabled(action == "on")
+        }
+    }
+    let after = shortcutsSnapshot(shortcuts)
+    let verified = target.map { shortcutChoice($0) == after["choice"] as? String } ?? (after["enabled"] as? Bool == (action == "on"))
+    guard verified else { fail("write_failed", "写入后读回不一致：\(shortcuts.descriptionText)", Code.failed) }
+    let notified = changed && announceToGUI()
+    var result = after.merging(["ok": true, "action": action, "changed": changed, "notified": notified]) { $1 }
+    result["previous"] = ["enabled": before["enabled"] ?? NSNull(), "choice": before["choice"] ?? NSNull()]
+    if json { emit(result) } else {
+        print((changed ? "已改：" : "未变：") + shortcuts.descriptionText)
+    }
+    exit(Code.ok)
 }
 
 // MARK: - config（补丁库）
@@ -968,18 +1103,24 @@ unrevoke — WeChatUnrevoke 命令行。界面给人用，命令行给 Agent 用
   unrevoke versions [--json] [-a <WeChat.app>]   当前微信版本与补丁库支持的版本
   unrevoke settings [--json]                      界面偏好：防撤回方式、自动重打、目标微信
   unrevoke config [--json]                        正在用的补丁库（联网缓存或随包）
+  unrevoke shortcuts [status] [--json]            「设置」窗口的应用快捷键：开关、当前组合、可选组合
+\(AppLifecycleCLI.helpLanguage)
 写入（与界面按钮同一套前提；先用 --dry-run 看计划）：
   unrevoke patch [-a <app>] [--variant keeptip|silent] [--sudo] [--dry-run] [--json]   开启防撤回 / 补齐
   unrevoke restore --yes [-a <app>] [--sudo] [--dry-run] [--json]                     还原微信
   unrevoke settings set variant <keeptip|silent> | auto-repatch <on|off> [--json]
   unrevoke config refresh [--dry-run] [--json]    联网更新补丁库（与界面启动时同一规则）
   unrevoke second [status|make|open|remove --yes] [--dry-run] [--json]   第二个微信（多开副本）：查看、创建/更新、打开、移除
+  unrevoke second make --quit-second --yes | remove --yes --quit-second   副本正在运行时先请求它退出再继续（= 「退出第二个微信并继续」）
+  unrevoke shortcuts on|off --yes | set cmd-r|shift-cmd-r|option-cmd-r --yes [--json]   「启用重新检查快捷键」与「按键组合」
+\(AppLifecycleCLI.helpLanguageSet("unrevoke"))
 其他：
   unrevoke version [--json] | --version | --help
 
 --json 输出：成功 {"ok": true, …}；失败 {"ok": false, …, "message": 原因, "exit_code": N}，同时退出码非 0。
 失败的短码：用法错误与只读命令在 "error"（usage、no_app、not_wechat、engine、timeout、engine_missing、
 no_config、invalid_config）；patch、restore 在 "result"（refused / failed）与 "reason"；config refresh 在 "result"。
+shortcuts 与共享层（config status|export|import|sync|language、update）失败给 {"ok": false, "error": {"code", "message"}}。
   doctor          引擎的体检对象 {overall, build, app_path, config_known, config_targets, running, writable, sip,
                   signature, entitlements_ok, entitlement_key_count, anti_revoke_keeptip, anti_revoke_silent,
                   update_block, update_source, verdict[, sparkle, next_command, is_copy]} 加 {bundle_id, is_main_wechat}；
@@ -987,7 +1128,7 @@ no_config、invalid_config）；patch、restore 在 "result"（refused / failed�
   versions        {app_path, bundle_id, current_build, known, supported_builds, supported_count, config: {source, path}}
   settings        {domain, variant, variant_saved, auto_repatch, auto_repatch_saved, ever_protected, last_build,
                   wechat_path, wechat_path_overridden, gui_running}
-  settings set    {domain, key, previous, value, changed, gui_running, note}
+  settings set    {domain, key, previous, value, changed, gui_running, notified, note}
   config          {source, path, entries, modified, cache: {path, exists, valid, entries, modified}, bundled: {同 cache},
                   remote_url}
   config refresh  {action, url, path, dry_run, result, message, exit_code, previous_entries, http_status,
@@ -996,7 +1137,9 @@ no_config、invalid_config）；patch、restore 在 "result"（refused / failed�
                   needs_admin, via, command, engine_exit_code, engine_output[, variant, variant_source,
                   quit_wechat, quit_requested, before_write, reopened]}
   second          {action, path, bundle_id, data_path, exists, build, version, running, main_path, main_build, outdated
-                  [, dry_run, result, message, exit_code, command, engine_exit_code, engine_output]}
+                  [, dry_run, result, message, exit_code, command, engine_exit_code, engine_output, quit_second, quit_requested]}
+  shortcuts       {domain, enabled, choice, binding, key, modifiers, choices, description, gui_running}
+  shortcuts set   {同 shortcuts，另有 action, previous, changed, notified}；on、off 同形
   version         {version, build}
 
 退出码：
@@ -1016,6 +1159,7 @@ no_config、invalid_config）；patch、restore 在 "result"（refused / failed�
   管理员密码授权框          系统弹窗要真人输入密码；已有免密规则时用 patch、restore 的 --sudo
   通知授权                  打开「微信更新后自动打回补丁」时系统询问是否允许通知，要真人点
   设置…                     打开「设置」窗口（⌘,）；窗口里的当前版本用 unrevoke version 读
+  界面语言改后「立即重新打开」  只是把开着的界面退出再打开让新语言生效；语言本身用 config language set 改，下次打开就生效
 界面有、命令暂缺：
   本构建提供以下入口；装机验收以 Chapter 当前登记和固定脚本为准：
   开机自动运行：unrevoke login；退出微信并继续（完成后重新打开微信）：patch/restore --quit-wechat；
@@ -1028,9 +1172,13 @@ no_config、invalid_config）；patch、restore 在 "result"（refused / failed�
   unrevoke config export -o <file> [--json]
   unrevoke config import <file> --yes [--json]
   unrevoke config sync on|off --yes [--dry-run] [--json]
+  unrevoke config language [set system|zh-Hans|en --yes] [--dry-run] [--json]
   unrevoke update check [--json]
   unrevoke update install --yes [--dry-run] [--json]
-  config status/export/import/sync 与 update 由同包共享生命周期层处理；裸 config 与 config refresh 仍操作补丁库。
+  unrevoke update options [--auto-check on|off] [--auto-download on|off] [--auto-install on|off] [--interval 1..720]
+                          [--skip <版本/build|clear>] [--remind 0..720] [--yes|--dry-run] [--json]
+                  「软件更新」里的自动检查更新、检查间隔、自动下载新版、空闲时自动安装、跳过此版、明天提醒：不带选项只读
+  config status/export/import/sync/language 与 update 由同包共享生命周期层处理；裸 config 与 config refresh 仍操作补丁库。
 各命令 --help 看细节。
 """
 
@@ -1103,21 +1251,34 @@ let secondHelp = """
 unrevoke second — 第二个微信（多开副本；= 界面的「第二个微信」一栏）
 
 用法：unrevoke second [status] [--json]
-      unrevoke second make [--dry-run] [--json]
+      unrevoke second make [--quit-second --yes] [--dry-run] [--json]
       unrevoke second open [--json]
-      unrevoke second remove --yes [--json]
+      unrevoke second remove --yes [--quit-second] [--dry-run] [--json]
 
   status   只读：副本在不在、版本、是否在运行、是否落后于主微信（缺省动作）
   make     创建，或按主微信当前版本重做（= 「创建第二个微信」「更新副本」）。只读主微信（可以开着），
            不需要管理员；整包克隆后关掉副本的内置更新器、换成自己的包名并重签，约半分钟。
            --dry-run 只给出将要执行的引擎命令
   open     在后台打开副本
-  remove   把副本移到废纸篓（需 --yes）；聊天记录在 ~/Library/Containers/com.tencent.xinWeChat2，不动
+  remove   把副本移到废纸篓（需 --yes）；聊天记录在 ~/Library/Containers/com.tencent.xinWeChat2，不动。
+           --dry-run 只说会做什么
+  --quit-second  副本正在运行时，先请求它正常退出、等它连同辅助进程退净再继续（= 界面的「退出第二个微信并继续」）。
+           只对 make、remove 有效，要同时带 --yes（--dry-run 不退出）；只请求所选位置上的那份副本退出，不强退，
+           退不掉以 75 拒绝、不写；完成后不替你重新打开它（界面也不重开）
 
 副本固定在 ~/Applications/WeChat2.app（偏好 secondWeChatPath 可改）、包名 com.tencent.xinWeChat2，有自己的登录和
-聊天记录。副本正在运行时 make、remove 以 75 拒绝，不会替你退出它。主微信的版本尚未收录（关不掉副本的更新器）
+聊天记录。副本正在运行时 make、remove 以 75 拒绝；不带 --quit-second 不会替你退出它。主微信的版本尚未收录（关不掉副本的更新器）
 时引擎拒绝并以 1 退出，不留半成品；那个位置上放着别的东西时同样拒绝。
 """
+
+/// 副本的任何进程（主进程与辅助进程）还在不在：与引擎一样按整个 Contents/MacOS/ 判断。nil = 查不了。
+func secondProcessesRunning(_ path: String) -> Bool? {
+    switch run("/usr/bin/pgrep", ["-f", path + "/Contents/MacOS/"]).code {
+    case 0: return true
+    case 1: return false
+    default: return nil
+    }
+}
 
 func secondState() -> [String: Any] {
     let path = secondPath()
@@ -1126,7 +1287,7 @@ func secondState() -> [String: Any] {
     let mainPath = canonical(guiTarget())
     let mainBuild = NSDictionary(contentsOfFile: mainPath + "/Contents/Info.plist")?["CFBundleVersion"] as? String
     let build = ours ? info?["CFBundleVersion"] as? String : nil
-    let running = ours && run("/usr/bin/pgrep", ["-f", path + "/Contents/MacOS/"]).code == 0
+    let running = ours && secondProcessesRunning(path) == true
     return [
         "path": path, "bundle_id": secondBundleID, "data_path": home + "/Library/Containers/" + secondBundleID,
         "exists": ours, "build": build ?? NSNull(),
@@ -1139,8 +1300,17 @@ func secondState() -> [String: Any] {
 func secondCommand(_ args: [String]) -> Never {
     let sub = subcommand(args)
     let action = sub?.word ?? "status"
-    let parsed = parse(sub?.rest ?? args, flags: ["--json", "--dry-run", "--yes"], help: secondHelp)
+    let parsed = parse(sub?.rest ?? args, flags: ["--json", "--dry-run", "--yes", "--quit-second"], help: secondHelp)
     let json = parsed.json
+    let dryRun = parsed.flags.contains("--dry-run")
+    let quitSecond = parsed.flags.contains("--quit-second")
+    if quitSecond && !["make", "remove"].contains(action) {
+        usageError("--quit-second 只用于 make、remove（= 界面的「退出第二个微信并继续」）", json: json, help: secondHelp)
+    }
+    if quitSecond && !dryRun && !parsed.flags.contains("--yes") {
+        usageError("--quit-second 会请求正在运行的第二个微信退出：确认请同时加 --yes（界面里是确认对话框），或先用 --dry-run 看计划",
+                   json: json, help: secondHelp)
+    }
     var state = secondState()
     state["action"] = action
     func finish(_ ok: Bool, _ code: Int32, _ result: String, _ message: String, _ extra: [String: Any] = [:]) -> Never {
@@ -1153,6 +1323,24 @@ func secondCommand(_ args: [String]) -> Never {
     let path = state["path"] as! String
     let exists = state["exists"] as! Bool
     let running = state["running"] as! Bool
+    /// --dry-run 时报告要不要退出；真跑时由 stopSecondIfRunning 改成实际请求过没有。
+    var quitReport: [String: Any] = quitSecond ? ["quit_second": true, "quit_requested": false] : [:]
+    /// 副本在跑：不带 --quit-second 以 75 拒绝；带了就只请求所选位置上的那份副本正常退出（界面同样 terminate，
+    /// 不强退），等 Contents/MacOS/ 下的进程全部退净再继续；退不掉或查不了以 75 拒绝，不写。
+    func stopSecondIfRunning() {
+        guard running else { return }
+        guard quitSecond else {
+            finish(false, Code.busy, "refused",
+                   "第二个微信正在运行。先完全退出它，或加 --quit-second --yes 让命令请求它退出后继续（= 界面的「退出第二个微信并继续」）；不带该参数不会代为退出")
+        }
+        quitReport["quit_requested"] = true
+        let stopped = WeChatProcessControl.cooperative(bundleID: secondBundleID).quitAndWait(target: path) {
+            secondProcessesRunning(path)
+        }
+        guard stopped else {
+            finish(false, Code.busy, "refused", "第二个微信没有退出（只请求它正常退出，不强退）；没有写入。自己退出它后再试", quitReport)
+        }
+    }
     switch action {
     case "status":
         if json { state["ok"] = true; emit(state); exit(Code.ok) }
@@ -1170,15 +1358,15 @@ func secondCommand(_ args: [String]) -> Never {
         let mainPath = state["main_path"] as! String
         guard fm.fileExists(atPath: mainPath) else { finish(false, Code.noApp, "refused", "找不到主微信 \(mainPath)") }
         let command = ["clone", "-a", mainPath, "--to", path, "--bundle-id", secondBundleID] + configArgs([])
-        if parsed.flags.contains("--dry-run") {
+        if dryRun {
             finish(true, Code.ok, exists ? "would_update" : "would_create", "将执行：wechattweak " + command.joined(separator: " "),
-                   ["dry_run": true, "command": [engine] + command])
+                   ["dry_run": true, "command": [engine] + command].merging(quitReport) { $1 })
         }
-        guard !running else { finish(false, Code.busy, "refused", "第二个微信正在运行，先完全退出它再重做") }
+        stopSecondIfRunning()
         let result = run(engine, command, timeout: 600, environment: engineEnvironment())
         state = secondState().merging(["action": action]) { $1 }
         let extra: [String: Any] = ["command": [engine] + command, "engine_exit_code": Int(result.code),
-                                    "engine_output": tail(result.combined, lines: 40)]
+                                    "engine_output": tail(result.combined, lines: 40)].merging(quitReport) { $1 }
         guard result.code == 0, !result.timedOut, state["exists"] as? Bool == true else {
             finish(false, Code.failed, "failed", result.timedOut ? "引擎 600 秒没跑完" : tail(result.combined, lines: 12), extra)
         }
@@ -1193,14 +1381,19 @@ func secondCommand(_ args: [String]) -> Never {
     case "remove":
         guard parsed.flags.contains("--yes") else { usageError("remove 需要 --yes 确认", json: json, help: secondHelp) }
         guard exists else { finish(true, Code.ok, "absent", "没有第二个微信，无需移除") }
-        guard !running else { finish(false, Code.busy, "refused", "第二个微信正在运行，先完全退出它再移除") }
+        if dryRun {
+            let plan = running ? (quitSecond ? "，先请求运行中的副本退出" : "；副本正在运行，实跑会以 75 拒绝（加 --quit-second 先请求它退出）") : ""
+            finish(true, Code.ok, "would_remove", "会把 \(path) 移到废纸篓\(plan)（--dry-run，未动）",
+                   ["dry_run": true].merging(quitReport) { $1 })
+        }
+        stopSecondIfRunning()
         do {
             try fm.trashItem(at: URL(fileURLWithPath: path), resultingItemURL: nil)
         } catch {
             finish(false, Code.failed, "failed", error.localizedDescription)
         }
         state = secondState().merging(["action": action]) { $1 }
-        finish(true, Code.ok, "removed", "已移到废纸篓；聊天记录保留在 \(state["data_path"] as! String)")
+        finish(true, Code.ok, "removed", "已移到废纸篓；聊天记录保留在 \(state["data_path"] as! String)", quitReport)
     default:
         usageError("未知动作 \(action)", json: json, help: secondHelp)
     }
@@ -1237,5 +1430,6 @@ case "login": loginCommand(rest)
 case "logs": logsCommand(rest)
 case "config": configCommand(rest)
 case "second": secondCommand(rest)
+case "shortcuts": shortcutsCommand(rest)
 default: usageError("未知命令 \(command!)", json: arguments.contains("--json"), help: usage)
 }

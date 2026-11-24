@@ -150,6 +150,47 @@ class GuiParityTests(unittest.TestCase):
         self.assertEqual(swift_set("restoreDone"), {"unprotected"})
         one(r"if succeeded && \(status\?\.overall == \.protected \|\| status\?\.overall == \.antiRevokeOnly\) \{\s*defaults\.set\(true, forKey: Keys\.everProtected\)", model, "patch success")
 
+    def test_running_window_follows_command_writes(self):
+        # settings set and shortcuts announce on the shared layer's own "configuration changed" name; the window
+        # listens on it (UnrevokeAppDelegate → AppLifecycleCLI.follow), re-reads its controls and reloads AppModel.
+        name = one(r'Notification\.Name\("(cyou\.tianli\.lifecycle\.configuration-changed\.)" \+ \$0\)',
+                   gui("AppLifecycleCLI.swift"), "shared follow name").group(1)
+        self.assertEqual(one(r'let followNotificationPrefix = "([^"]+)"', SOURCE, "cli follow name").group(1), name)
+        one(r"AppLifecycleCLI\.follow\(configuration\)", gui("UnrevokeApp.swift"), "app follows")
+        one(r"configuration\.onChange = \{\s*settings\.refresh\(\)\s*NotificationCenter\.default\.post\(name: \.unrevokePreferencesChanged",
+            gui("ProductBasics.swift"), "settings window re-reads and tells the model")
+        one(r"publisher\(for: \.unrevokePreferencesChanged\)\) \{ _ in\s*if automaticallyStart \{ model\.reloadPortablePreferences\(\) \}",
+            gui("ContentView.swift"), "model reloads variant and autoRepatch")
+
+    def test_shortcut_choices_match_settings_window(self):
+        pattern = r'\.init\(key: "(\w)", modifiers: (\[[^\]]*\]|\.\w+)\)'
+
+        def bindings(text):
+            return [(key, frozenset(re.findall(r"\.(\w+)", mods))) for key, mods in re.findall(pattern, text)]
+
+        window = one(r"let choices: \[AppShortcuts\.Binding\] = \[(.*?)\]\n", gui("ProductBasics.swift"), "window choices").group(1)
+        cli = one(r"let shortcutChoices: \[\(id: String, title: String, binding: AppShortcuts\.Binding\)\] = \[(.*?)\n\]",
+                  SOURCE, "cli choices").group(1)
+        self.assertEqual(bindings(window), bindings(cli))
+        self.assertEqual(len(bindings(window)), 3)
+        titles = one(r"shortcutChoice\.addItems\(withTitles: \[([^\]]*)\]\)", gui("ProductBasics.swift"), "popup titles").group(1)
+        self.assertEqual(re.findall(r'"([^"]+)"', titles), re.findall(r'\("[\w-]+", "([^"]+)"', cli))
+        # The command stores exactly where the window's AppShortcuts reads.
+        one(r'static let bindingKey = "appShortcuts\.refresh\.binding"', gui("AppShortcuts.swift"), "binding key")
+        one(r"defaults\.set\(target\.dictionary, forKey: AppShortcuts\.bindingKey\)", SOURCE, "cli binding write")
+
+    def test_second_quit_matches_gui(self):
+        # 「退出第二个微信并继续」: only the copy at the selected path, by bundle id, cooperatively (never a kill).
+        one(r"runningApplications\(withBundleIdentifier: Engine\.secondBundleID\)\s*\.filter \{ \$0\.bundleURL\?\.resolvingSymlinksInPath\(\)\.standardizedFileURL == target \}",
+            gui("ViewModel.swift"), "gui second apps")
+        one(r"secondRunningApps\(\)\.forEach \{ _ = \$0\.terminate\(\) \}", gui("ViewModel.swift"), "gui cooperative quit")
+        control = (ROOT / "cli/WeChatProcessControl.swift").read_text(encoding="utf-8")
+        one(r"runningApplications\(withBundleIdentifier: bundleID\)\s*\.filter \{ \$0\.bundleURL\?\.resolvingSymlinksInPath\(\)\.standardizedFileURL == selected \}",
+            control, "cli selected app only")
+        one(r"\$0\.terminate\(\)", control, "cli cooperative quit")
+        self.assertNotIn("forceTerminate", control)
+        one(r"WeChatProcessControl\.cooperative\(bundleID: secondBundleID\)\.quitAndWait\(target: path\)", SOURCE, "cli second quit")
+
     def test_engine_default_variant_is_not_relied_on(self):
         # The engine defaults to silent; the owner and the GUI default to keeptip, so the variant is always explicit.
         self.assertIn('var variant: PatchVariant = .silent',
@@ -213,6 +254,29 @@ sys.exit(64)
 
 CONFIG = [{"version": v, "targets": []} for v in ("100", "269627", "300")]
 
+# A stand-in for the running window's follower: the real AppLifecycleCLI.follow on a private channel, whose
+# configuration.onChange (in the app: ProductSettings.refresh + unrevokePreferencesChanged) prints what it reads.
+FOLLOWER = r'''
+import AppKit
+let environment = ProcessInfo.processInfo.environment
+guard let domain = environment["FOLLOW_DOMAIN"], let defaults = UserDefaults(suiteName: domain) else { exit(64) }
+let keys = ["variant", "autoRepatch", "appShortcuts.refresh.enabled", "appShortcuts.refresh.binding"]
+let configuration = AppConfiguration(productID: "io.github.zengtianli.unrevoke", defaultsKeys: keys, defaults: defaults)
+configuration.onChange = {
+    var seen: [String: Any] = [:]
+    for key in keys { seen[key] = defaults.object(forKey: key) ?? NSNull() }
+    let data = try! JSONSerialization.data(withJSONObject: seen, options: [.sortedKeys])
+    print(String(decoding: data, as: UTF8.self))
+    fflush(stdout)
+    exit(0)
+}
+AppLifecycleCLI.follow(configuration)
+print("ready")
+fflush(stdout)
+DispatchQueue.main.asyncAfter(deadline: .now() + 10) { exit(3) }
+RunLoop.main.run()
+'''
+
 
 def write(path: Path, text: str, mode: int = 0o644) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -267,7 +331,7 @@ class DispatcherBehaviourTests(unittest.TestCase):
         main.write_bytes(DISPATCHER.read_bytes())
         sources = [main, ROOT / "cli/UnrevokeLifecycle.swift", ROOT / "cli/WeChatProcessControl.swift"]
         sources += [GUI / name for name in ("ProductLifecycle.swift", "AppConfiguration.swift", "AppLifecycle.swift",
-                    "AppLifecycleUI.swift", "AppLifecycleCLI.swift", "WriteHistory.swift")]
+                    "AppLifecycleUI.swift", "AppLifecycleCLI.swift", "AppShortcuts.swift", "WriteHistory.swift")]
         build = subprocess.run(["xcrun", "swiftc", "-o", str(cls.cli), *map(str, sources)], capture_output=True, text=True)
         if build.returncode != 0:
             raise RuntimeError("swiftc failed:\n" + build.stderr[-2000:])
@@ -358,21 +422,72 @@ class DispatcherBehaviourTests(unittest.TestCase):
             time.sleep(0.05)
         self.fail("stand-in GUI process did not appear")
 
+    def follower_binary(self):
+        cls = type(self)
+        if getattr(cls, "follower", None) is None:
+            folder = Path(cls.tmp.name).resolve() / "follower"
+            folder.mkdir(exist_ok=True)
+            (folder / "main.swift").write_text(FOLLOWER)
+            sources = [folder / "main.swift"] + [GUI / name for name in ("AppConfiguration.swift", "AppLifecycle.swift",
+                                                                         "AppLifecycleUI.swift", "AppLifecycleCLI.swift")]
+            built = subprocess.run(["xcrun", "swiftc", "-o", str(folder / "follower"), *map(str, sources)],
+                                   capture_output=True, text=True)
+            if built.returncode:
+                raise RuntimeError("follower compile failed:\n" + built.stderr[-2000:])
+            cls.follower = folder / "follower"
+        return cls.follower
+
+    def watch_window(self):
+        """A running stand-in window on a private channel; returns (process, env that makes the command announce there)."""
+        channel = f"io.github.zengtianli.unrevoke.clitest.follow{os.getpid()}x{next(COUNTER)}"
+        environment = {**os.environ, "FOLLOW_DOMAIN": self.domain, "APP_LIFECYCLE_FOLLOW_CHANNEL": channel,
+                       "APP_LIFECYCLE_SUPPORT_DIR": str(self.work / "follower-support")}
+        proc = subprocess.Popen([str(self.follower_binary())], stdout=subprocess.PIPE, text=True, env=environment)
+        self.addCleanup(proc.wait)
+        self.addCleanup(lambda: proc.poll() is None and proc.kill())
+        self.assertEqual(proc.stdout.readline().strip(), "ready")
+        return proc, {"APP_LIFECYCLE_FOLLOW_CHANNEL": channel}
+
+    def followed(self, proc):
+        out, _ = proc.communicate(timeout=20)
+        self.assertEqual(proc.returncode, 0, "the running window was not told about the change")
+        return json.loads(out)
+
+    def running_second(self):
+        """A disposable second copy whose Contents/MacOS/ has a live process — not a registered app, never real WeChat."""
+        fake_app(self.second, "com.tencent.xinWeChat2", build="100")
+        binary = self.second / "Contents/MacOS/WeChat"
+        binary.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(self.gui_fixture, binary)
+        proc = subprocess.Popen([str(binary)])
+        self.addCleanup(proc.wait)
+        self.addCleanup(lambda: proc.poll() is None and proc.kill())
+        for _ in range(100):
+            if self.cli_json("second")[1]["running"]:
+                return proc
+            time.sleep(0.05)
+        self.fail("stand-in second WeChat did not appear")
+
     # help and contract ---------------------------------------------------------
     def test_every_help_exits_zero_with_trailing_newline(self):
         for args in ([], ["--help"], ["patch", "--help"], ["restore", "--help"], ["settings", "--help"],
                      ["settings", "set", "--help"], ["config", "--help"], ["config", "refresh", "--help"],
                      ["versions", "--help"], ["version", "--help"],
                      ["doctor", "--help"], ["versions", "-h"], ["settings", "--json", "--help"],
-                     ["second", "--help"], ["second", "make", "--help"]):
+                     ["second", "--help"], ["second", "make", "--help"], ["shortcuts", "--help"],
+                     ["shortcuts", "set", "--help"], ["config", "language", "--help"], ["update", "options", "--help"]):
             result = self.cli_run(*args)
             self.assertEqual(result.returncode, 0, (args, result.stderr))
             self.assertTrue(result.stdout.endswith("\n") and len(result.stdout) > 40, args)
         self.assertIn("用法", self.cli_run("version", "--help").stdout)  # help, not the version line
         self.assertIn("is_main_wechat", self.cli_run("doctor", "--help").stdout)  # our help, not the engine's
         top = self.cli_run("--help").stdout
-        for word in ("doctor", "versions", "settings", "config", "patch", "restore", "second"):
+        for word in ("doctor", "versions", "settings", "config", "patch", "restore", "second", "shortcuts",
+                     "update options", "second make --quit-second"):
             self.assertIn(f"unrevoke {word}", top)
+        # The shared layer's own lines for the window's 界面语言 row.
+        self.assertRegex(top, r"(?m)^  config language +「界面语言」")
+        self.assertRegex(top, r"(?m)^  config language set system\|zh-Hans\|en --yes")
         self.assertEqual(self.engine_calls(), [])
 
     def help_block(self, top, start, end):
@@ -389,7 +504,7 @@ class DispatcherBehaviourTests(unittest.TestCase):
 
         shapes = self.help_block(top, "--json 输出：", "\n退出码：")
         labels = ["doctor", "versions", "settings", "settings set", "config", "config refresh", "patch / restore",
-                  "second", "version"]
+                  "second", "shortcuts", "shortcuts set", "version"]
         starts = {label: one(rf"(?m)^  {re.escape(label)} +(?=[{{引])", shapes, label).start() for label in labels}
 
         def documented(label):
@@ -409,8 +524,13 @@ class DispatcherBehaviourTests(unittest.TestCase):
         self.assertLessEqual(keys("patch", "--dry-run"), documented("patch / restore"))
         self.assertLessEqual(keys("restore", "--dry-run"), documented("patch / restore"))
         self.assertEqual(keys("second"), documented("second") - {"second", "dry_run", "result", "message", "exit_code",
-                                                                 "command", "engine_exit_code", "engine_output"})
+                                                                 "command", "engine_exit_code", "engine_output",
+                                                                 "quit_second", "quit_requested"})
         self.assertLessEqual(keys("second", "make", "--dry-run"), documented("second"))
+        self.assertLessEqual(keys("second", "make", "--quit-second", "--dry-run"), documented("second"))
+        self.assertLessEqual(keys("shortcuts"), documented("shortcuts"))
+        self.assertLessEqual(keys("shortcuts", "off", "--yes"), documented("shortcuts") | documented("shortcuts set"))
+        self.assertLessEqual(keys("shortcuts", "set", "option-cmd-r", "--yes"), documented("shortcuts") | documented("shortcuts set"))
         self.set_state(overall="protected")
         self.assertLessEqual(keys("restore", "--dry-run"), documented("patch / restore"))
         self.assertEqual(self.writes(), [])
@@ -623,6 +743,73 @@ class DispatcherBehaviourTests(unittest.TestCase):
         code, payload = self.cli_json("settings", "set", "variant", "keeptip", env={"UNREVOKE_GUI_PROCESS": gui})
         self.assertTrue(payload["gui_running"] and payload["note"])
 
+    def test_settings_set_reaches_the_running_window(self):
+        # Before: the value only reached the window on its next launch, and the window's in-memory autoRepatch kept
+        # re-patching after `settings set auto-repatch off`. Now the command announces the change like config import.
+        proc, channel = self.watch_window()
+        code, payload = self.cli_json("settings", "set", "auto-repatch", "off", env=channel)
+        self.assertEqual((code, payload["changed"]), (0, True))
+        self.assertIs(self.followed(proc)["autoRepatch"], False)
+        self.assertIs(payload["notified"], True)
+        proc, channel = self.watch_window()
+        code, payload = self.cli_json("settings", "set", "variant", "silent", env=channel)
+        self.assertEqual(self.followed(proc)["variant"], "silent")
+        self.assertEqual((code, payload["notified"]), (0, True))
+        # Nothing changed: nothing to announce. A sandbox domain never reaches the real window's channel.
+        self.assertIs(self.cli_json("settings", "set", "variant", "silent", env=channel)[1]["notified"], False)
+        self.assertIs(self.cli_json("settings", "set", "variant", "keeptip")[1]["notified"], False)
+        self.assertNotIn("重开界面", self.cli_run("settings", "--help").stdout)
+
+    def test_shortcuts_read_and_change_the_window_switch_and_binding(self):
+        code, value = self.cli_json("shortcuts")
+        self.assertEqual((code, value["enabled"], value["choice"], value["binding"], value["key"], value["modifiers"]),
+                         (0, True, "cmd-r", "⌘R", "r", ["command"]))
+        self.assertEqual([c["id"] for c in value["choices"]], ["cmd-r", "shift-cmd-r", "option-cmd-r"])
+        before = self.defaults("export", "-").stdout
+        code, value = self.cli_json("shortcuts", "off")
+        self.assertEqual((code, value["error"]["code"]), (2, "confirmation_required"))
+        self.assertEqual(self.defaults("export", "-").stdout, before)
+        # The window's popup choice, stored where AppShortcuts keeps it; the running window is told.
+        proc, channel = self.watch_window()
+        code, value = self.cli_json("shortcuts", "set", "shift-cmd-r", "--yes", env=channel)
+        self.assertEqual((code, value["changed"], value["choice"], value["binding"], value["notified"]),
+                         (0, True, "shift-cmd-r", "⇧⌘R", True))
+        self.assertEqual(self.followed(proc)["appShortcuts.refresh.binding"], {"key": "r", "modifiers": 1048576 | 131072})
+        # Off keeps the binding (as the window does); on brings it back.
+        code, value = self.cli_json("shortcuts", "off", "--yes")
+        self.assertEqual((code, value["enabled"], value["changed"], value["choice"], value["previous"]["enabled"]),
+                         (0, False, True, "shift-cmd-r", True))
+        self.assertEqual(self.pref("appShortcuts.refresh.enabled"), "0")
+        self.assertFalse(self.cli_json("shortcuts", "off", "--yes")[1]["changed"])
+        code, value = self.cli_json("shortcuts", "on", "--yes")
+        self.assertEqual((code, value["enabled"], value["binding"]), (0, True, "⇧⌘R"))
+        self.assertEqual(self.cli_json("shortcuts", "set", "⌥⌘R", "--yes")[1]["choice"], "option-cmd-r")
+        self.assertEqual(self.cli_json("shortcuts", "status")[1]["binding"], "⌥⌘R")
+        # A binding the window does not offer, or a bad word, is a usage error with the structured envelope.
+        for bad in (["set", "cmd-q", "--yes"], ["set", "--yes"], ["bogus"], ["on", "--bogus", "--yes"], ["status", "extra"]):
+            code, value = self.cli_json("shortcuts", *bad)
+            self.assertEqual((code, value["error"]["code"]), (2, "usage"), bad)
+        self.assertEqual(self.cli_json("shortcuts")[1]["choice"], "option-cmd-r")
+        self.assertEqual(self.engine_calls(), [])
+
+    def test_interface_language_reads_and_sets_the_window_choice(self):
+        # Always isolated: a fixture never writes AppleLanguages into the real app's domain.
+        isolated = {"APP_LIFECYCLE_SUPPORT_DIR": str(self.work / "lifecycle-support")}
+        code, value = self.cli_json("config", "language", env=isolated)
+        self.assertEqual((code, value["command"], value["language"], value["app_running"]), (0, "config language", "system", False))
+        self.assertEqual([c["id"] for c in value["choices"]], ["system", "zh-Hans", "en"])
+        code, value = self.cli_json("config", "language", "set", "en", env=isolated)
+        self.assertEqual((code, value["error"]["code"]), (2, "confirmation_required"))
+        code, value = self.cli_json("config", "language", "set", "en", "--dry-run", env=isolated)
+        self.assertEqual((code, value["would_change"], value["language"]), (0, True, "system"))
+        code, value = self.cli_json("config", "language", "set", "en", "--yes", env=isolated)
+        self.assertEqual((code, value["changed"], value["language"], value["previous"]), (0, True, "en", "system"))
+        self.assertEqual(self.cli_json("config", "language", env=isolated)[1]["language"], "en")
+        self.assertEqual(self.cli_json("config", "language", "set", "klingon", "--yes", env=isolated)[0], 2)
+        # The patch-library interface keeps its own routes.
+        self.assertEqual(self.cli_json("config")[1]["source"], "bundled")
+        self.assertEqual(self.engine_calls(), [])
+
     def test_subcommand_word_may_follow_json_and_dry_run(self):
         code, payload = self.cli_json("settings", "--json", "set", "variant", "silent")
         self.assertEqual((code, payload["changed"]), (0, True))
@@ -784,6 +971,29 @@ class DispatcherBehaviourTests(unittest.TestCase):
         self.assertTrue(self.second.exists())
         self.assertEqual(self.cli_json("second", "open")[0], 65)
         self.assertEqual(self.cli_run("second", "bogus", "--json").returncode, 2)
+
+    def test_second_quit_needs_the_flag_and_yes_and_never_kills(self):
+        proc = self.running_second()
+        code, payload = self.cli_json("second", "make")
+        self.assertEqual((code, payload["result"]), (75, "refused"))
+        self.assertIn("--quit-second", payload["message"])
+        self.assertEqual(self.cli_json("second", "make", "--quit-second")[0], 2)  # quitting needs --yes as well
+        code, payload = self.cli_json("second", "make", "--quit-second", "--dry-run")
+        self.assertEqual((code, payload["result"], payload["quit_second"], payload["quit_requested"]),
+                         (0, "would_update", True, False))
+        # The fixture is a process under that Contents/MacOS/, not an app there: the request finds nothing to ask,
+        # so the command fails closed — it never kills a process and never writes.
+        code, payload = self.cli_json("second", "make", "--quit-second", "--yes")
+        self.assertEqual((code, payload["result"], payload["quit_requested"], payload["running"]), (75, "refused", True, True))
+        self.assertIsNone(proc.poll())
+        code, payload = self.cli_json("second", "remove", "--yes", "--quit-second", "--dry-run")
+        self.assertEqual((code, payload["result"], payload["quit_requested"]), (0, "would_remove", False))
+        self.assertEqual(self.cli_json("second", "remove", "--yes")[0], 75)
+        self.assertEqual(self.cli_json("second", "remove", "--yes", "--quit-second")[0], 75)
+        self.assertTrue(self.second.exists())
+        self.assertIsNone(proc.poll())
+        self.assertEqual(self.cli_run("second", "open", "--quit-second", "--json").returncode, 2)
+        self.assertEqual([c for c in self.engine_calls() if c[0] == "clone"], [])
 
     def test_restore_needs_yes_and_flips_the_gui_flag(self):
         self.set_state(overall="protected")

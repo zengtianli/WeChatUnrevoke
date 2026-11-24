@@ -1,6 +1,6 @@
 import Foundation
 
-/// Only the new portable-settings subcommands use the shared lifecycle layer.
+/// Only the new portable-settings subcommands (and the window's 界面语言 row, `config language`) use the shared lifecycle layer.
 /// Bare `config`, `config --json`, and `config refresh` remain patch-library API.
 enum UnrevokeLifecycle {
     static func handles(_ arguments: [String]) -> Bool {
@@ -8,7 +8,7 @@ enum UnrevokeLifecycle {
         if verb == "update" { return true }
         guard verb == "config",
               let sub = arguments.dropFirst().first(where: { !$0.hasPrefix("-") }) else { return false }
-        return ["status", "export", "import", "sync"].contains(sub)
+        return ["status", "export", "import", "sync", "language"].contains(sub)
     }
 
     struct HostError: LocalizedError {

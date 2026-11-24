@@ -18,13 +18,23 @@ struct WeChatProcessControl {
         return false
     }
 
-    static let live = WeChatProcessControl(requestQuit: { path in
-        let selected = URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL
-        let apps = NSRunningApplication.runningApplications(withBundleIdentifier: "com.tencent.xinWeChat")
-            .filter { $0.bundleURL?.resolvingSymlinksInPath().standardizedFileURL == selected }
-        guard !apps.isEmpty else { return false }
-        return apps.map { $0.terminate() }.allSatisfy { $0 }
-    }, reopen: { path in
+    /// The main WeChat (`patch|restore --quit-wechat`).
+    static let live = cooperative(bundleID: "com.tencent.xinWeChat")
+
+    /// Asks only the app with this bundle id at the selected path to quit (the second copy uses
+    /// com.tencent.xinWeChat2: `second make|remove --quit-second`, the window's 「退出第二个微信并继续」).
+    /// Nothing at that path → false, so the caller refuses; a plain process there is never signalled.
+    static func cooperative(bundleID: String) -> WeChatProcessControl {
+        WeChatProcessControl(requestQuit: { path in
+            let selected = URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL
+            let apps = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+                .filter { $0.bundleURL?.resolvingSymlinksInPath().standardizedFileURL == selected }
+            guard !apps.isEmpty else { return false }
+            return apps.map { $0.terminate() }.allSatisfy { $0 }
+        }, reopen: reopenInBackground)
+    }
+
+    static let reopenInBackground: (String) -> Bool = { path in
         let state = ReopenState()
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = false
@@ -43,7 +53,7 @@ struct WeChatProcessControl {
             RunLoop.current.run(until: Date().addingTimeInterval(0.05))
         }
         return false
-    })
+    }
 }
 
 private final class ReopenState: @unchecked Sendable {
