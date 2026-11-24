@@ -61,8 +61,14 @@ enum AppLifecycleCLI {
     static func helpRead(_ command: String) -> String {
         """
           config status              「使用 iCloud 记住配置」开关、开关下面那句同步状态、当前可迁移的配置项、App 是否在运行（只读）
+        \(helpLanguage)
         \(helpUpdate)
         """
+    }
+    /// The two language lines alone, for a product that lists its own `config` commands (it passes `config language …` through `run`).
+    static let helpLanguage = "  config language            「界面语言」：当前选择、可选值、运行中的 App 要不要重新打开才生效（只读）"
+    static func helpLanguageSet(_ command: String) -> String {
+        "  config language set system|zh-Hans|en --yes  改「界面语言」（跟随系统/简体中文/English）：与窗口同一处；App 重新打开后生效，命令不重开它（--dry-run 只看会不会变；用 \(command) config language 回读）"
     }
     /// The update line alone, for a product that already lists its own `config` commands and wires only `update`.
     static let helpUpdate = "  update check               检查更新：当前版本、此渠道最新版本、有没有新版、怎么升级（只读：不改配置、不安装、不记录检查结果；私有渠道读 iCloud Drive 里的发行记录，公开渠道联网读发行记录）"
@@ -77,6 +83,7 @@ enum AppLifecycleCLI {
           config export -o <file>        导出配置：与窗口「导出配置…」同一份文件；不改设置，只写你指定的那个文件（--force 覆盖；-o - 输出到标准输出，不写文件）
           config import <file> --yes     导入配置：先备份原配置再覆盖，与窗口「导入配置…」相同
           config sync on|off --yes       拨动「使用 iCloud 记住配置」（--dry-run 只看会不会变；用 \(command) config status 回读）
+        \(helpLanguageSet(command))
         \(helpInstall(command))
         """
     }
@@ -96,6 +103,8 @@ enum AppLifecycleCLI {
                \(command) config export -o <file.json> [--force] [--json]
                \(command) config import <file.json> --yes [--json]
                \(command) config sync on|off --yes [--dry-run] [--json]
+               \(command) config language [--json]
+               \(command) config language set system|zh-Hans|en --yes [--dry-run] [--json]
                \(command) update check [--json]
                \(command) update install --yes [--dry-run] [--json]
                \(command) update options [--auto-check on|off] [--auto-download on|off] [--auto-install on|off]
@@ -111,6 +120,9 @@ enum AppLifecycleCLI {
           config export  → path, bytes, keys[]
           config import  → imported, path, sync_enabled, app_running, sync{completed, status}（仅同步开着时）
           config sync    → action, changed, sync_enabled, status, app_running, check_with；--dry-run 给 would_change
+          config language → language（当前选择）, choices[{id, title}], opens_in（按此选择打开时显示的语言 zh-Hans | en）, app_running,
+                           app_shows（运行中的 App 此刻显示的语言；没在运行或它没有回答为 null）, needs_reopen（true | false；App 在运行但没有回答为 null）；
+                           set 另有 action, changed, previous, check_with；--dry-run 另有 to, would_change（其余仍是现状）
           update check   → current{version, build}, source{kind, …}, latest{version, build, …}, update_available,
                            state（update_available | up_to_date | ahead_of_channel）, message, upgrade{in_app, button, how, download_url, command}
           update install → installed, state（installed | up_to_date | ahead_of_channel | handed_off）, message, current, latest, source, app_running；
@@ -120,11 +132,12 @@ enum AppLifecycleCLI {
         退出码与 error.code：
           0  成功（update install 没有新版时也是 0，installed 为 false）
           1  操作未完成：not_found（没有这个文件）· import_rejected（导入被拒，原配置保留）· export_failed（导出未完成）·
+             language_not_saved（界面语言没有存上）·
              sync_incomplete（开关已打开，首次同步未完成）· check_incomplete（没读到发行记录）· no_settings（没有可迁移配置）·
              manual_install（此渠道或此安装位置不能由命令替换，给出安装包地址）· needs_product_installer（此产品要走自己的安装事务）·
              upgrade_failed（下载或验证未通过，当前 App 未动）· app_busy（运行中的 App 没有退出，未替换）·
              replace_failed（替换未完成，旧版已保留或已回滚）· cleanup_failed（新版已验证，旧包清理失败并保留）· failed（其他）
-          2  用法错误或缺确认参数：usage（参数不对）· confirmation_required（import、sync、update install 缺 --yes）· file_exists（导出目标已存在，缺 --force）
+          2  用法错误或缺确认参数：usage（参数不对）· confirmation_required（import、sync、language set、update install 缺 --yes）· file_exists（导出目标已存在，缺 --force）
         仅在窗口中：\(helpWindowOnly(windowEntry: windowEntry))
         命令不弹窗、不抢焦点、不申请权限；升级要带 --yes。
         """
@@ -151,6 +164,7 @@ enum AppLifecycleCLI {
             case ("config", "export"): result = try configExport(p, product, json: json)
             case ("config", "import"): result = try configImport(p, product)
             case ("config", "sync"): result = try configSync(p, product)
+            case ("config", "language"): result = try configLanguage(p, product)
             case ("update", "check"): result = try updateCheck(p, product)
             case ("update", "install"): result = try updateInstall(p, product)
             case ("update", "options"): result = try updateOptions(p, product)
@@ -338,6 +352,70 @@ enum AppLifecycleCLI {
         }
         return Output(body: body, text: "「使用 iCloud 记住配置」已\(target ? "打开" : "关闭")：\(pass.status)")
     }
+
+    /// The window's「界面语言」row, which every product has (portable settings or not): `LifecycleLanguage`, the row's own
+    /// choice and its own way of saving it. A saved choice shows when the app reopens; the command never reopens it.
+    private static func configLanguage(_ p: Arguments, _ product: Product) throws -> Output {
+        let setting = p.positionals.count == 3 && p.positionals[1] == "set"
+        guard p.output == nil, setting || p.positionals.count == 1 else { throw Failure.usage(syntax(product.command)) }
+        let own = LifecycleLanguage.bundle
+        LifecycleLanguage.bundle = product.bundle
+        defer { LifecycleLanguage.bundle = own }
+        guard !LifecycleLanguage.domain.isEmpty else { throw Failure(exit: 1, code: "failed", message: "\(product.name) 没有包标识，读不到它的界面语言") }
+        let pids = running(product), before = LifecycleLanguage.current
+        // A save that did not reach the disk still reads back as the new choice in this process: what `set` answered decides.
+        var refused = false
+        // A saved override the row cannot show (another language) reads as 跟随系统; choosing 跟随系统 still removes it.
+        func saved(_ choice: LifecycleLanguage) -> Bool { !refused && LifecycleLanguage.current == choice && (choice != .system || LifecycleLanguage.stored == nil) }
+        guard setting else {
+            let state = languageState(product, pids)
+            return Output(body: state.body, text: "界面语言：\(named(before)) · 可选：" + LifecycleLanguage.allCases.map(named).joined(separator: "、") + "\n" + state.sentence)
+        }
+        guard let target = LifecycleLanguage(rawValue: p.positionals[2]) else {
+            throw Failure.usage("界面语言只有 " + LifecycleLanguage.allCases.map(named).joined(separator: "、"))
+        }
+        let changes = !saved(target)
+        if p.flags.contains("--dry-run") {
+            var body = languageState(product, pids).body
+            body["action"] = "set"; body["dry_run"] = true; body["to"] = target.rawValue; body["would_change"] = changes
+            return Output(body: body, text: changes ? "将把界面语言从 \(named(before)) 改为 \(named(target))（未执行）" : "界面语言已是 \(named(target))，不会改动")
+        }
+        guard !changes || p.flags.contains("--yes") else {
+            throw Failure(exit: 2, code: "confirmation_required",
+                          message: "会把 \(product.name) 的界面语言从 \(named(before)) 改为 \(named(target))，重新打开后生效：确认请加 --yes（或先 --dry-run）")
+        }
+        if changes {
+            refused = !LifecycleLanguage.set(target)
+            guard saved(target) else {
+                throw Failure(exit: 1, code: "language_not_saved", message: "界面语言没有存上，仍是 \(named(before))")
+            }
+            LifecycleLanguage.announce(target)
+        }
+        let state = languageState(product, pids)
+        var body = state.body
+        body["action"] = "set"; body["changed"] = changes; body["previous"] = before.rawValue; body["check_with"] = "\(product.command) config language"
+        return Output(body: body, text: (changes ? "界面语言已改为 \(named(target))。" : "界面语言已是 \(named(target))。") + state.sentence)
+    }
+    private static func languageState(_ product: Product, _ pids: [Int32]) -> (body: [String: Any], sentence: String) {
+        let opens = LifecycleLanguage.resolved, shows = LifecycleLanguage.shown(by: pids)
+        let sentence: String
+        switch (pids.isEmpty, shows) {
+        case (true, _): sentence = "\(product.name) 没在运行，下次打开显示 \(spelled(opens))。"
+        case (false, .none): sentence = "\(product.name) 正在运行，没有回答它现在显示哪种语言；重新打开后显示 \(spelled(opens))（命令不重开它）。"
+        case (false, let shows?) where shows == opens: sentence = "运行中的 \(product.name) 已显示 \(spelled(opens))，不用重新打开。"
+        case (false, let shows?): sentence = "运行中的 \(product.name) 现在显示 \(spelled(shows))，重新打开后显示 \(spelled(opens))（命令不重开它）。"
+        }
+        // Nobody running needs nothing reopened; a running app that did not answer is unknown, not a guess.
+        let needs: Bool? = pids.isEmpty ? false : shows.map { $0 != opens }
+        return (["language": LifecycleLanguage.current.rawValue,
+                 "choices": LifecycleLanguage.allCases.map { ["id": $0.rawValue, "title": title($0)] },
+                 "opens_in": opens.rawValue, "app_running": !pids.isEmpty, "app_shows": shows?.rawValue ?? NSNull() as Any,
+                 "needs_reopen": needs as Any? ?? NSNull()], sentence)
+    }
+    /// Command text does not follow the interface language (`LifecycleLanguage.title` does).
+    private static func title(_ choice: LifecycleLanguage) -> String { choice == .system ? "跟随系统" : choice.title }
+    private static func named(_ choice: LifecycleLanguage) -> String { "\(title(choice))（\(choice.rawValue)）" }
+    private static func spelled(_ language: LifecycleText.Language) -> String { language == .chinese ? "简体中文" : "English" }
 
     // MARK: update
 
@@ -593,7 +671,7 @@ enum AppLifecycleCLI {
     private static var followers: [NSObjectProtocol] = []
 
     private static func syntax(_ command: String) -> String {
-        "用法：\(command) config status | export -o <file> [--force] | import <file> --yes | sync on|off --yes [--dry-run]；\(command) update check | install --yes [--dry-run] | options [--yes|--dry-run]（都可加 --json）"
+        "用法：\(command) config status | export -o <file> [--force] | import <file> --yes | sync on|off --yes [--dry-run] | language [set system|zh-Hans|en --yes [--dry-run]]；\(command) update check | install --yes [--dry-run] | options [--yes|--dry-run]（都可加 --json）"
     }
 
     private static func parse(_ arguments: [String]) throws -> Arguments {
@@ -672,10 +750,7 @@ enum AppLifecycleCLI {
     /// Isolated runs (self-tests) never reach a running app. A test that starts its own follower process names a private
     /// channel in APP_LIFECYCLE_FOLLOW_CHANNEL; both sides then use that name instead of the bundle identifier.
     private static func notification(_ bundle: Bundle) -> Notification.Name? {
-        let environment = ProcessInfo.processInfo.environment, prefix = "cyou.tianli.lifecycle.configuration-changed."
-        if let channel = environment["APP_LIFECYCLE_FOLLOW_CHANNEL"], !channel.isEmpty { return Notification.Name(prefix + channel) }
-        guard environment["APP_LIFECYCLE_SUPPORT_DIR"] == nil, let identifier = bundle.bundleIdentifier else { return nil }
-        return Notification.Name(prefix + identifier)
+        LifecycleLanguage.channel(bundle).map { Notification.Name("cyou.tianli.lifecycle.configuration-changed." + $0) }
     }
     /// The switch state travels as the notification's object string: a sandboxed sender may not attach a dictionary.
     private static func switchState(_ object: String?) -> Bool? { object.flatMap { ["sync=on": true, "sync=off": false][$0] } }

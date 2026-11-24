@@ -50,9 +50,14 @@ final class AppShortcuts: NSObject {
         }
         return fallback
     }
+    /// Which top-level menu the command goes in. Default (nil) keeps the shared "Actions" menu; an app with several
+    /// menus of its own (File, View, Go…) passes one per group, e.g. Menu(id: "go", title: "前往"). Items of the same id share one menu.
+    struct Menu { let id: String; let title: String }
+    private let menu: Menu?
+    private var parentID: String { menu.map { "appShortcuts.menu." + $0.id } ?? "appShortcuts.actions" }
     init(defaults: UserDefaults = .standard, identifier: String = "refresh", title: String? = nil,
-         defaultBinding: Binding = Binding(key: "r", modifiers: .command), action: @escaping () -> Void) {
-        self.defaults = defaults; self.action = action; self.identifier = identifier
+         defaultBinding: Binding = Binding(key: "r", modifiers: .command), menu: Menu? = nil, action: @escaping () -> Void) {
+        self.defaults = defaults; self.action = action; self.identifier = identifier; self.menu = menu
         self.title = title ?? ShortcutText.pick("Refresh", "刷新"); self.fallback = defaultBinding
         Self.serial += 1; hotKeyID = Self.serial
         super.init()
@@ -133,11 +138,12 @@ final class AppShortcuts: NSObject {
     }
     func installMenu() {
         guard menuItem == nil, let root = NSApp.mainMenu else { return }
-        let parent = root.items.first { $0.identifier?.rawValue == "appShortcuts.actions" } ?? NSMenuItem(title: ShortcutText.pick("Actions", "操作"), action: nil, keyEquivalent: "")
+        let pid = parentID
+        let parent = root.items.first { $0.identifier?.rawValue == pid } ?? NSMenuItem(title: self.menu?.title ?? ShortcutText.pick("Actions", "操作"), action: nil, keyEquivalent: "")
         let menu = parent.submenu ?? NSMenu(title: parent.title)
         let item = NSMenuItem(title: title, action: #selector(performAction), keyEquivalent: "")
         item.target = self; menu.addItem(item); menuItem = item
-        parent.identifier = NSUserInterfaceItemIdentifier("appShortcuts.actions"); parent.submenu = menu
+        parent.identifier = NSUserInterfaceItemIdentifier(pid); parent.submenu = menu
         actionsParent = parent
         if parent.menu == nil { root.insertItem(parent, at: Self.customMenuIndex(root)) }
         refresh()
@@ -172,7 +178,8 @@ final class AppShortcuts: NSObject {
     /// Puts the Actions menu back into the current main menu if it was dropped; no-op while it is attached.
     func reattachMenu() {
         guard let root = NSApp.mainMenu, let parent = actionsParent, parent.menu !== root else { return }
-        if let other = root.items.first(where: { $0 !== parent && $0.identifier?.rawValue == "appShortcuts.actions" }) {
+        let pid = parentID
+        if let other = root.items.first(where: { $0 !== parent && $0.identifier?.rawValue == pid }) {
             actionsParent = other  // another AppShortcuts of this app already re-attached the shared parent
             if let item = menuItem, item.menu !== other.submenu { item.menu?.removeItem(item); other.submenu?.addItem(item) }
             refresh(); return
@@ -193,7 +200,17 @@ final class AppShortcuts: NSObject {
     @objc func performAction() { action() }
     var comboText: String {
         (binding.modifiers.contains(.control) ? "⌃" : "") + (binding.modifiers.contains(.option) ? "⌥" : "") +
-        (binding.modifiers.contains(.shift) ? "⇧" : "") + "⌘" + binding.key.uppercased()
+        (binding.modifiers.contains(.shift) ? "⇧" : "") + (binding.modifiers.contains(.command) ? "⌘" : "") + Self.keyText(binding.key)
+    }
+    /// Arrow keys (menu key equivalents use the private-use function-key characters) and "-" print the way menus show them.
+    static func keyText(_ key: String) -> String {
+        switch key.unicodeScalars.first?.value {
+        case 0xF702: return "←"
+        case 0xF703: return "→"
+        case 0xF700: return "↑"
+        case 0xF701: return "↓"
+        default: return key == "-" ? "−" : key.uppercased()
+        }
     }
     /// CLI/JSON contract: stays byte-identical whatever the system language is.
     var descriptionText: String {
