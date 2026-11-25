@@ -31,6 +31,7 @@ DISPATCHER = ROOT / "cli/main.swift"
 GUI = ROOT / "Sources"
 SOURCE = DISPATCHER.read_text(encoding="utf-8")
 COUNTER = itertools.count()
+LSREGISTER = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 
 
 def gui(name: str) -> str:
@@ -277,6 +278,86 @@ DispatchQueue.main.asyncAfter(deadline: .now() + 10) { exit(3) }
 RunLoop.main.run()
 '''
 
+# The app's own launch path and both of its windows, built offscreen in a throwaway bundle: the real
+# UnrevokeAppDelegate (ProductSettings.install → AppLifecycleCLI.follow → AppLifecycleUI.install), the settings
+# window the shared layer builds for ⌘, and the main window's ContentView with its AppModel. Every GUI source is
+# compiled as it is; only the `@main` marker of UnrevokeApp.swift is dropped so this entry can start the same
+# objects without showing anything (activation prohibited, no window ordered in). The bundle has no engine and its
+# target is a path that does not exist, so nothing here can reach a WeChat bundle; the network is refused in-process.
+# It writes what the controls and the model show to FOLLOW_STATE whenever that changes.
+WINDOWS = r"""
+import AppKit
+import SwiftUI
+
+final class Offline: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() { client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet)) }
+    override func stopLoading() {}
+}
+
+@main
+@MainActor
+enum FollowWindows {
+    static func main() {
+        let environment = ProcessInfo.processInfo.environment
+        guard let output = environment["FOLLOW_STATE"], let fixture = environment["FOLLOW_FIXTURE"],
+              environment["APP_LIFECYCLE_SUPPORT_DIR"] != nil,
+              let identifier = Bundle.main.bundleIdentifier, identifier.hasPrefix("io.github.zengtianli.unrevoke.accept."),
+              Engine.weChatPath.hasPrefix(fixture + "/"), !FileManager.default.fileExists(atPath: Engine.weChatPath),
+              Engine.secondWeChatPath.hasPrefix(fixture + "/"), Engine.supportDirectory.path.hasPrefix(fixture + "/"),
+              (try? Engine.cliURL()) == nil else { exit(64) }
+        URLProtocol.registerClass(Offline.self)
+        let app = NSApplication.shared
+        app.setActivationPolicy(.prohibited)
+        let root = NSMenu()
+        let first = NSMenuItem(); first.submenu = NSMenu(title: "WeChatUnrevoke"); root.addItem(first)
+        app.mainMenu = root
+        let delegate = UnrevokeAppDelegate()
+        app.delegate = delegate   // AppKit calls it during launch: the same three lines the shipped app runs
+        var windows: [NSWindow] = []
+        Task { @MainActor in
+            for _ in 0..<100 where ProductSettings.current == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+            guard let settings = ProductSettings.current else { exit(65) }
+            app.setActivationPolicy(.prohibited)   // the launch event may have restored LSUIElement's policy
+            // The settings window, constructed the way ⌘, constructs it and never ordered in.
+            guard (try? AppLifecycleUI.shared.offscreenSnapshot(to: URL(fileURLWithPath: output + ".png"))) != nil else { exit(66) }
+            // The main window's content, as the WindowGroup builds it (ContentView() is this with its own AppModel).
+            let model = AppModel()
+            let hosting = NSHostingView(rootView: ContentView(model: model, automaticallyStart: true))
+            let window = NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: 620, height: 720),
+                                  styleMask: [.titled, .closable], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = hosting
+            hosting.layoutSubtreeIfNeeded()
+            windows.append(window)
+            var last = Data()
+            for _ in 0..<1200 {   // 60 s, then it leaves on its own
+                let item = settings.shortcuts.menuItem
+                let seen: [String: Any] = [
+                    "settings_window": settings.variant.window != nil && settings.shortcutChoice.window != nil,
+                    "main_window": hosting.window != nil,
+                    "visible_windows": app.windows.filter { $0.isVisible }.count,
+                    "variant_control": settings.variant.selectedItem?.representedObject as? String ?? "",
+                    "auto_repatch_control": settings.autoRepatch.state == .on,
+                    "shortcut_enabled_control": settings.shortcutEnabled.state == .on,
+                    "shortcut_choice_control": settings.shortcutChoice.indexOfSelectedItem,
+                    "menu_key": item?.keyEquivalent ?? "",
+                    "menu_modifiers": item?.keyEquivalentModifierMask.rawValue ?? 0,
+                    "model_variant": model.variant.rawValue,
+                    "model_auto_repatch": model.autoRepatch]
+                let data = try! JSONSerialization.data(withJSONObject: seen, options: [.sortedKeys])
+                if data != last { try! data.write(to: URL(fileURLWithPath: output), options: .atomic); last = data }
+                try? await Task.sleep(nanoseconds: 50_000_000)
+            }
+            exit(3)
+        }
+        app.run()
+        withExtendedLifetime((delegate, windows)) {}
+    }
+}
+"""
+
 
 def write(path: Path, text: str, mode: int = 0o644) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -452,6 +533,70 @@ class DispatcherBehaviourTests(unittest.TestCase):
         out, _ = proc.communicate(timeout=20)
         self.assertEqual(proc.returncode, 0, "the running window was not told about the change")
         return json.loads(out)
+
+    def open_windows(self):
+        """The app's launch path, settings window and main window on a private channel and an isolated domain.
+
+        Returns (read, env): read() is what the windows show right now, env makes the command write that domain and
+        announce on that channel."""
+        cls = type(self)
+        if getattr(cls, "windows", None) is None:
+            folder = Path(cls.tmp.name).resolve() / "windows"
+            folder.mkdir(exist_ok=True)
+            entry = gui("UnrevokeApp.swift")
+            self.assertEqual(entry.count("\n@main\n"), 1, "the app entry changed shape — re-pin it")
+            (folder / "UnrevokeApp.swift").write_text(entry.replace("\n@main\n", "\n", 1))
+            (folder / "FollowWindows.swift").write_text(WINDOWS)
+            sources = sorted(p for p in GUI.glob("*.swift") if p.name != "UnrevokeApp.swift")
+            built = subprocess.run(["xcrun", "swiftc", "-parse-as-library", "-o", str(folder / "FollowWindows"),
+                                    *map(str, sources), str(folder / "UnrevokeApp.swift"), str(folder / "FollowWindows.swift")],
+                                   capture_output=True, text=True)
+            if built.returncode:
+                raise RuntimeError("windows compile failed:\n" + built.stderr[-3000:])
+            cls.windows = folder / "FollowWindows"
+        suite = f"io.github.zengtianli.unrevoke.accept.follow{os.getpid()}x{next(COUNTER)}"
+        fixture = self.work / "windows"
+        contents = fixture / "FollowWindows.app/Contents"
+        (contents / "MacOS").mkdir(parents=True)
+        (contents / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": suite, "CFBundleExecutable": "FollowWindows",
+            "CFBundlePackageType": "APPL", "LSUIElement": True}))
+        shutil.copy2(cls.windows, contents / "MacOS/FollowWindows")
+        # Starting an AppKit process from a bundle registers that bundle with LaunchServices; take the entry out again.
+        self.addCleanup(subprocess.run, [LSREGISTER, "-u", str(contents.parent)], capture_output=True)
+
+        def drop():
+            subprocess.run(["defaults", "delete", suite], capture_output=True)
+            (Path.home() / "Library/Preferences" / f"{suite}.plist").unlink(missing_ok=True)
+        self.addCleanup(drop)
+        # The window's target, second copy and patch-library cache: all under this case's folder, none existing.
+        for key, value in (("weChatPath", fixture / "absent/WeChat.app"), ("secondWeChatPath", fixture / "absent/WeChat2.app"),
+                           ("supportDirectory", fixture / "support")):
+            subprocess.run(["defaults", "write", suite, key, str(value)], check=True, capture_output=True)
+        state = fixture / "state.json"
+        environment = {k: v for k, v in os.environ.items() if not k.startswith(("APP_LIFECYCLE_", "UNREVOKE_"))}
+        environment.update(APP_LIFECYCLE_SUPPORT_DIR=str(fixture / "lifecycle"), APP_LIFECYCLE_CLOUD_DIR=str(fixture / "cloud"),
+                           UNREVOKE_LIFECYCLE_SUITE=suite, APP_LIFECYCLE_FOLLOW_CHANNEL=suite,
+                           FOLLOW_STATE=str(state), FOLLOW_FIXTURE=str(fixture))
+        proc = subprocess.Popen([str(contents / "MacOS/FollowWindows")], env=environment,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        self.addCleanup(proc.wait)
+        self.addCleanup(lambda: proc.poll() is None and proc.kill())
+
+        def read(**expected):
+            """What the windows show; with keywords, waits until they show exactly that."""
+            deadline, seen = time.monotonic() + 20, None
+            while time.monotonic() < deadline:
+                if proc.poll() is not None:
+                    self.fail(f"the windows process left with {proc.returncode}: {proc.stdout.read()[-2000:]}")
+                try:
+                    seen = json.loads(state.read_text())
+                except (OSError, ValueError):
+                    seen = None
+                if seen is not None and all(seen[key] == value for key, value in expected.items()):
+                    return seen
+                time.sleep(0.05)
+            self.fail(f"the open windows never showed {expected}; they show {seen}")
+        return read, {"UNREVOKE_DEFAULTS_DOMAIN": suite, "APP_LIFECYCLE_FOLLOW_CHANNEL": suite}
 
     def running_second(self):
         """A disposable second copy whose Contents/MacOS/ has a live process — not a registered app, never real WeChat."""
@@ -790,6 +935,37 @@ class DispatcherBehaviourTests(unittest.TestCase):
             code, value = self.cli_json("shortcuts", *bad)
             self.assertEqual((code, value["error"]["code"]), (2, "usage"), bad)
         self.assertEqual(self.cli_json("shortcuts")[1]["choice"], "option-cmd-r")
+        self.assertEqual(self.engine_calls(), [])
+
+    def test_open_windows_change_with_the_command(self):
+        # The stand-in follower above proves the notification arrives. This is the rest of the path on the app's own
+        # objects: launch delegate → follow → ProductSettings.refresh (the settings window's controls and the ⌘R menu
+        # item) → unrevokePreferencesChanged → ContentView → AppModel (what the next patch and auto-repatch use).
+        read, env = self.open_windows()
+        command, shift = 1048576, 131072
+        first = read(settings_window=True, main_window=True)
+        self.assertEqual({k: first[k] for k in ("variant_control", "model_variant", "auto_repatch_control", "model_auto_repatch",
+                                                "shortcut_enabled_control", "shortcut_choice_control", "menu_key", "menu_modifiers")},
+                         {"variant_control": "keeptip", "model_variant": "keeptip", "auto_repatch_control": True,
+                          "model_auto_repatch": True, "shortcut_enabled_control": True, "shortcut_choice_control": 0,
+                          "menu_key": "r", "menu_modifiers": command})
+        self.assertEqual(first["visible_windows"], 0)
+
+        self.assertEqual(self.cli_json("settings", "set", "variant", "silent", env=env)[1]["notified"], True)
+        read(variant_control="silent", model_variant="silent")
+        self.assertEqual(self.cli_json("settings", "set", "auto-repatch", "off", env=env)[1]["notified"], True)
+        read(auto_repatch_control=False, model_auto_repatch=False, variant_control="silent", model_variant="silent")
+        self.assertEqual(self.cli_json("shortcuts", "set", "shift-cmd-r", "--yes", env=env)[1]["notified"], True)
+        read(shortcut_choice_control=1, menu_key="r", menu_modifiers=command | shift)
+        self.assertEqual(self.cli_json("shortcuts", "off", "--yes", env=env)[1]["notified"], True)
+        read(shortcut_enabled_control=False, menu_key="")
+        # And back: the same windows, still open, take the next round of commands too.
+        self.cli_json("shortcuts", "on", "--yes", env=env)
+        self.cli_json("settings", "set", "auto-repatch", "on", env=env)
+        self.cli_json("settings", "set", "variant", "keeptip", env=env)
+        last = read(shortcut_enabled_control=True, menu_key="r", menu_modifiers=command | shift, auto_repatch_control=True,
+                    model_auto_repatch=True, variant_control="keeptip", model_variant="keeptip")
+        self.assertEqual(last["visible_windows"], 0)
         self.assertEqual(self.engine_calls(), [])
 
     def test_interface_language_reads_and_sets_the_window_choice(self):
