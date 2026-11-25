@@ -599,12 +599,15 @@ class DispatcherBehaviourTests(unittest.TestCase):
         return read, {"UNREVOKE_DEFAULTS_DOMAIN": suite, "APP_LIFECYCLE_FOLLOW_CHANNEL": suite}
 
     def running_second(self):
-        """A disposable second copy whose Contents/MacOS/ has a live process — not a registered app, never real WeChat."""
+        """A disposable second copy whose Contents/MacOS/ has a live process — never real WeChat, and not left behind as
+        a registered app: starting a process from inside a bundle makes LaunchServices register that bundle
+        (com.tencent.xinWeChat2 at a path that is deleted afterwards), so the entry is taken out once the process is gone."""
         fake_app(self.second, "com.tencent.xinWeChat2", build="100")
         binary = self.second / "Contents/MacOS/WeChat"
         binary.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(self.gui_fixture, binary)
         proc = subprocess.Popen([str(binary)])
+        self.addCleanup(subprocess.run, [LSREGISTER, "-u", str(self.second)], capture_output=True)  # runs last: after kill and wait
         self.addCleanup(proc.wait)
         self.addCleanup(lambda: proc.poll() is None and proc.kill())
         for _ in range(100):
