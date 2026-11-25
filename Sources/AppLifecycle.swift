@@ -94,12 +94,14 @@ struct AppUpdateOptions: Codable {
 /// Only appUpdateOptions is portable; local timestamps and staged packages stay per Mac.
 enum AppUpdatePreferences {
     /// Isolated runs (APP_LIFECYCLE_SUPPORT_DIR, set by acceptance, fixtures and tests) never touch the product's real domain:
-    /// they read and write a domain derived from that directory, so every process of one run agrees and nothing leaks out.
+    /// they read and write a preferences file inside that directory (`shared-update.plist`; a domain named by an absolute
+    /// path is that file), so every process of one run agrees and the file goes when the run's directory is deleted.
+    /// Nothing is left in ~/Library/Preferences. Until 2026-11-24 this was `test.tianli.shared-update.<hash of the path>`
+    /// there: no caller could name it to delete it, and a deleted domain came back as an empty file (700+ piled up).
+    /// Reading creates nothing; the first write creates the directory. A directory that cannot be written keeps nothing.
     static func isolatedDomain(_ environment:[String:String] = ProcessInfo.processInfo.environment) -> String? {
         guard let root = environment["APP_LIFECYCLE_SUPPORT_DIR"],!root.isEmpty else { return nil }
-        var hash:UInt64 = 0xcbf29ce484222325
-        for byte in URL(fileURLWithPath:root).resolvingSymlinksInPath().path.utf8 { hash = (hash ^ UInt64(byte)) &* 0x100000001b3 }
-        return "test.tianli.shared-update." + String(hash,radix:16)
+        return URL(fileURLWithPath:root,isDirectory:true).resolvingSymlinksInPath().appendingPathComponent("shared-update").path
     }
     static func defaults(_ bundleID:String) -> UserDefaults {
         if let isolated = isolatedDomain() { return UserDefaults(suiteName:isolated) ?? UserDefaults(suiteName:"test.tianli.shared-update") ?? .standard }

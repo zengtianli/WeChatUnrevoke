@@ -97,18 +97,31 @@ enum AppLifecycleCLI {
     @available(*, deprecated, message: "升级到新版已有命令：删掉帮助里的「暂无命令」这行，改列 helpWrite 或 helpInstall；登记改 command: <命令> update install")
     static func helpNoCommand(windowEntry: String) -> String { "升级到新版已有命令：update install --yes" }
 
-    static func help(_ command: String, windowEntry: String = defaultWindowEntry) -> String {
+    /// The usage lines of each verb, without the command name. `help` puts the asked verb's own lines first.
+    static let usageLines: [(verb: String, lines: [String])] = [
+        ("config", ["config [status] [--json]",
+                    "config export -o <file.json> [--force] [--json]",
+                    "config import <file.json> --yes [--json]",
+                    "config sync on|off --yes [--dry-run] [--json]",
+                    "config language [--json]",
+                    "config language set system|zh-Hans|en --yes [--dry-run] [--json]"]),
+        ("update", ["update check [--json]",
+                    "update install --yes [--dry-run] [--json]",
+                    "update options [--auto-check on|off] [--auto-download on|off] [--auto-install on|off]\n"
+                        + "           [--interval 1..720] [--channel <name>] [--skip <version/build|clear>] [--remind 0..720] [--yes|--dry-run] [--json]"])]
+
+    /// The usage block: `<command> <verb> --help` opens with that verb's own usage (`update --help` used to open with
+    /// `usage: <command> config [status]`, 2026-11-24), the other verb's lines follow. `config` first is the default,
+    /// and what a product that prints `help(command)` itself gets.
+    static func usage(_ command: String, verb: String = "config") -> String {
+        let ordered = usageLines.filter { $0.verb == verb } + usageLines.filter { $0.verb != verb }
+        return ordered.flatMap(\.lines).enumerated()
+            .map { ($0.offset == 0 ? "usage: " : "       ") + command + " " + $0.element }.joined(separator: "\n")
+    }
+
+    static func help(_ command: String, windowEntry: String = defaultWindowEntry, verb: String = "config") -> String {
         """
-        usage: \(command) config [status] [--json]
-               \(command) config export -o <file.json> [--force] [--json]
-               \(command) config import <file.json> --yes [--json]
-               \(command) config sync on|off --yes [--dry-run] [--json]
-               \(command) config language [--json]
-               \(command) config language set system|zh-Hans|en --yes [--dry-run] [--json]
-               \(command) update check [--json]
-               \(command) update install --yes [--dry-run] [--json]
-               \(command) update options [--auto-check on|off] [--auto-download on|off] [--auto-install on|off]
-                   [--interval 1..720] [--channel <name>] [--skip <version/build|clear>] [--remind 0..720] [--yes|--dry-run] [--json]
+        \(usage(command, verb: verb))
         「\(windowEntry)」窗口里的各项，与窗口读写同一份设置、走同一个安装器。
         查询（update check 只读，不记录本机检查时间与结果；窗口里的检查才会记录）:
         \(helpRead(command))
@@ -154,7 +167,7 @@ enum AppLifecycleCLI {
             let p = try parse(Array(arguments.dropFirst()))
             let sub = p.positionals.first ?? (verb == "config" ? "status" : "")
             command = sub.isEmpty ? verb : verb + " " + sub
-            if p.flags.contains("--help") || p.flags.contains("-h") { product.out(help(product.command, windowEntry: product.windowEntry)); return 0 }
+            if p.flags.contains("--help") || p.flags.contains("-h") { product.out(help(product.command, windowEntry: product.windowEntry, verb: verb)); return 0 }
             if !p.values.isEmpty && (verb != "update" || sub != "options") { throw Failure.usage("更新选项只用于 update options") }
             // A command's own sync results go to its own record: it never replaces the sentence the running window shows.
             product.configuration?.statusRecordName = commandStatusRecord

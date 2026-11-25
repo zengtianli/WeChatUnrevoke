@@ -192,6 +192,8 @@ if [ -z "$PREBUILT_ENGINE" ]; then
 else
   cmp "$ENGINE_BIN" "$APP/Contents/Resources/wechattweak"
 fi
+_DISPLAY_NAME_PY="$HOME/Dev/tools/dev/lib/tools/macapp/display_name.py"  # 本机才有；没有就跳过，照旧只显示文件名
+[ ! -f "$_DISPLAY_NAME_PY" ] || python3 "$_DISPLAY_NAME_PY" stamp "$APP" --project "$DIR" --installed-as "$DISPLAY_NAME" >/dev/null  # 显示名中英都带，Spotlight 搜中文、英文都出来（规则见 ~/Dev/tools/dev/lib/tools/macapp/display_name.py）；要在签名前
 codesign --force -s - "$APP"
 
 # 装完立刻自检：引擎在不在、能不能跑、config 认识几个 build。
