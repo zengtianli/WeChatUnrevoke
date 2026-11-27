@@ -1,7 +1,6 @@
 import Foundation
 import AppKit
 import SwiftUI
-import ServiceManagement
 import UserNotifications
 
 // =============================================================================
@@ -38,9 +37,6 @@ final class AppModel: ObservableObject {
             if autoRepatch && !restoringPreferences { Task { await requestNotificationPermission() } }
         }
     }
-    @Published var launchAtLogin: Bool {
-        didSet { applyLaunchAtLogin() }
-    }
 
     private let engine = Engine()
     private let defaults = UserDefaults.standard
@@ -48,6 +44,7 @@ final class AppModel: ObservableObject {
     private let writeHistoryStore: WriteHistoryStore?
     private var restoringPreferences = false
     private let confirmAction: ((String, String, String) -> Bool)?
+    private let openURL: (URL) -> Void
     private var lastWriteError: String?
     private var automaticWriteBlocked = false
     private var writeGeneration = 0
@@ -67,13 +64,14 @@ final class AppModel: ObservableObject {
     }
 
     init(confirmAction: ((String, String, String) -> Bool)? = nil, readOnly: Bool = false,
-         writeHistoryStore: WriteHistoryStore? = WriteHistoryStore.forProductBundle()) {
+         writeHistoryStore: WriteHistoryStore? = WriteHistoryStore.forProductBundle(),
+         openURL: @escaping (URL) -> Void = { NSWorkspace.shared.open($0) }) {
         self.confirmAction = confirmAction
+        self.openURL = openURL
         self.readOnly = readOnly
         self.writeHistoryStore = readOnly ? nil : writeHistoryStore
         variant = readOnly ? .keeptip : PatchVariant(rawValue: defaults.string(forKey: Keys.variant) ?? "") ?? .keeptip
         autoRepatch = readOnly ? false : defaults.object(forKey: Keys.autoRepatch) as? Bool ?? true
-        launchAtLogin = readOnly ? false : SMAppService.mainApp.status == .enabled
         do {
             if let previous = try self.writeHistoryStore?.load() {
                 lastLog = previous.lastEngineLog
@@ -258,6 +256,41 @@ final class AppModel: ObservableObject {
             // 够不着 —— 只说一声，绝不背着人弹授权框或强退微信。
             notify(L.notif_needsYou(fresh.build ?? "?"))
         }
+    }
+
+    // MARK: - 主按钮（回车）
+
+    /// The status card's one blue button. Its title is what happens next, and Return presses it.
+    enum PrimaryAction: String { case protect, repair, downloadWeChat, recheck }
+
+    static let weChatDownload = URL(string: "https://mac.weixin.qq.com")!
+
+    /// nil: no button is the default right now (already protected, or a write is in progress).
+    var primaryAction: PrimaryAction? {
+        guard !isBusy else { return nil }
+        switch status?.overall {
+        case .unprotected: return .protect
+        case .partial: return .repair
+        case .brokenBundle, .mixed: return .downloadWeChat
+        case .unsupportedBuild, .none: return .recheck
+        case .protected, .antiRevokeOnly: return nil
+        }
+    }
+
+    /// The patch database is being downloaded: "Check again" is shown but cannot be pressed yet.
+    var primaryEnabled: Bool { primaryAction == .recheck ? !updatingConfig : primaryAction != nil }
+
+    /// The one place both a click on the blue button and the Return key go through.
+    /// A held-down Return (key repeat) presses nothing: one press, one action.
+    @discardableResult
+    func pressPrimary(keyRepeat: Bool = false) -> PrimaryAction? {
+        guard !keyRepeat, primaryEnabled, let action = primaryAction else { return nil }
+        switch action {
+        case .protect, .repair: Task { await protectNow() }
+        case .downloadWeChat: openURL(AppModel.weChatDownload)
+        case .recheck: Task { await recheck() }
+        }
+        return action
     }
 
     // MARK: - 写动作
@@ -517,19 +550,6 @@ final class AppModel: ObservableObject {
         alert.addButton(withTitle: ok)
         alert.addButton(withTitle: L.btn_cancel)
         return alert.runModal() == .alertFirstButtonReturn
-    }
-
-    private func applyLaunchAtLogin() {
-        do {
-            if launchAtLogin {
-                if SMAppService.mainApp.status != .enabled { try SMAppService.mainApp.register() }
-            } else {
-                if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() }
-            }
-        } catch {
-            errorMessage = error.localizedDescription
-            launchAtLogin = SMAppService.mainApp.status == .enabled
-        }
     }
 
     private func requestNotificationPermission() async {

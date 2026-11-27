@@ -1160,6 +1160,7 @@ shortcuts 与共享层（config status|export|import|sync|language、update）�
   通知授权                  打开「微信更新后自动打回补丁」时系统询问是否允许通知，要真人点
   设置…                     打开「设置」窗口（⌘,）；窗口里的当前版本用 unrevoke version 读
   界面语言改后「立即重新打开」  只是把开着的界面退出再打开让新语言生效；语言本身用 config language set 改，下次打开就生效
+  打开登录项设置…          开机自动运行已登记、系统还没放行时才出现；在系统设置「登录项」里允许要本人点，是否待放行用 login status 读
 界面有、命令暂缺：
   本构建提供以下入口；装机验收以 Chapter 当前登记和固定脚本为准：
   开机自动运行：unrevoke login；退出微信并继续（完成后重新打开微信）：patch/restore --quit-wechat；

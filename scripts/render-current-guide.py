@@ -106,7 +106,7 @@ if lane_module.is_file():
     import sim_lane
     project = WORK/'GuideProject'
     (project/'Sources').mkdir(parents=True, exist_ok=True)
-    for name in ['Models.swift','Engine.swift','WriteHistory.swift','ViewModel.swift','ContentView.swift']:
+    for name in ['Models.swift','Engine.swift','WriteHistory.swift','ViewModel.swift','AppCommandMode.swift','ContentView.swift']:
         shutil.copyfile(ROOT/'Sources'/name, project/'Sources'/name)
     shutil.copyfile(WORK/'Capture.swift', project/'Sources/Capture.swift')
     shutil.copyfile(APP/'Contents/Info.plist', project/'Info.plist')
@@ -120,7 +120,7 @@ if lane_module.is_file():
     shutil.copyfile(Path(built['app_path'])/'Contents/MacOS/Guide', APP/'Contents/MacOS/Guide')
     (APP/'Contents/MacOS/Guide').chmod(0o755)
 else:
-    run('xcrun','swiftc','-parse-as-library',ROOT/'Sources/Models.swift',ROOT/'Sources/Engine.swift',ROOT/'Sources/WriteHistory.swift',ROOT/'Sources/ViewModel.swift',ROOT/'Sources/ContentView.swift',WORK/'Capture.swift','-o',APP/'Contents/MacOS/Guide')
+    run('xcrun','swiftc','-parse-as-library',ROOT/'Sources/Models.swift',ROOT/'Sources/Engine.swift',ROOT/'Sources/WriteHistory.swift',ROOT/'Sources/ViewModel.swift',ROOT/'Sources/AppCommandMode.swift',ROOT/'Sources/ContentView.swift',WORK/'Capture.swift','-o',APP/'Contents/MacOS/Guide')
 if not options.snapshots_only:
     run('xcrun','swiftc',ROOT/'scripts/demo-caption.swift','-o',WORK/'caption')
 scenes = [

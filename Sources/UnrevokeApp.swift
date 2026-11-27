@@ -82,6 +82,7 @@ final class UnrevokeAppDelegate: NSObject, NSApplicationDelegate {
         let configuration = ProductLifecycle.makeConfiguration()
         ProductSettings.install(configuration: configuration)
         AppLifecycleCLI.follow(configuration)
+        LoginItem.shared.follow()
         AppLifecycleUI.install(name: ProductLifecycle.name, configuration: configuration,
                                updateSource: ProductLifecycle.updateSource())
     }

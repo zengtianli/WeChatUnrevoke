@@ -141,15 +141,44 @@ class GuiParityTests(unittest.TestCase):
 
     def test_button_gating_matches_gui(self):
         view, model = gui("ContentView.swift"), gui("ViewModel.swift")
-        protect_cases = set(re.findall(r"case \.(\w+):\s*Button\(L\.btn_(?:protect|repair)\) \{ Task \{ await model\.protectNow", view))
+        # The blue button (and Return, its default action) is decided in one place: AppModel.primaryAction;
+        # a click and the key both go through AppModel.pressPrimary.
+        protect_cases = set(re.findall(r"case \.(\w+): return \.(?:protect|repair)\n", model))
         self.assertEqual(protect_cases, swift_set("patchAllowed"))
+        one(r"case \.protect, \.repair: Task \{ await protectNow\(\) \}", model, "blue button patches")
+        one(r"Button\(primaryTitle\(primary\)\) \{ model\.pressPrimary\(keyRepeat: Self\.currentKeyIsRepeat\) \}\s*"
+            r"\.buttonStyle\(\.borderedProminent\)\.controlSize\(\.large\)\s*\.keyboardShortcut\(\.defaultAction\)",
+            view, "Return presses the blue button")
+        self.assertEqual(len(re.findall(r"keyboardShortcut\(\.defaultAction\)", view)), 1)
         footer = one(r"if \[([^\]]*)\]\.contains\(model\.status\?\.overall\) \{\s*Button\(L\.btn_restore", view, "restore footer").group(1)
         self.assertEqual(set(re.findall(r"\.(\w+)", footer)), swift_set("restoreAllowed"))
-        recheck_only = one(r"case (\.protected, \.antiRevokeOnly):\s*Button\(L\.btn_recheck\)", view, "protected recheck").group(1)
+        recheck_only = one(r"case (\.protected, \.antiRevokeOnly): return nil\n", model, "protected: no blue button").group(1)
         self.assertEqual(set(re.findall(r"\.(\w+)", recheck_only)), swift_set("patchDone"))
+        one(r"case \.protected, \.antiRevokeOnly, \.brokenBundle, \.mixed:\s*Button\(L\.btn_recheck\)", view, "protected recheck")
         one(r"if succeeded && status\?\.overall == \.unprotected \{\s*defaults\.set\(false, forKey: Keys\.everProtected\)", model, "restore success")
         self.assertEqual(swift_set("restoreDone"), {"unprotected"})
         one(r"if succeeded && \(status\?\.overall == \.protected \|\| status\?\.overall == \.antiRevokeOnly\) \{\s*defaults\.set\(true, forKey: Keys\.everProtected\)", model, "patch success")
+
+    def test_launch_at_login_is_one_system_backed_state(self):
+        # Both switches (main window, Settings) and `unrevoke login` read and write the system's login item
+        # through AppCommandMode.LoginService. Nobody keeps a copy of the value or talks to SMAppService directly.
+        commands, view, basics = gui("AppCommandMode.swift"), gui("ContentView.swift"), gui("ProductBasics.swift")
+        for name in ("ViewModel.swift", "ContentView.swift", "ProductBasics.swift", "UnrevokeApp.swift"):
+            self.assertNotIn("SMAppService", gui(name), name)
+        self.assertNotIn("launchAtLogin", gui("ViewModel.swift"))
+        one(r"static let shared = LoginItem\(service: \.mainApp\)", commands, "one system-backed login item")
+        one(r"Toggle\(L\.guard_launchAtLogin, isOn: Binding\(get: \{ login\.isOn \}, set: \{ login\.set\(\$0\) \}\)\)",
+            view, "main window switch")
+        one(r"login\.set\(launchAtLogin\.state == \.on\)", basics, "settings switch")
+        one(r"AppLifecycleUI\.row\(L\.guard_launchAtLogin, detail: loginStatus, accessory: loginControls\)", basics, "settings row")
+        one(r"static func install\(configuration: AppConfiguration, login: LoginItem\? = nil\) \{\s*"
+            r"let settings = ProductSettings\(defaults: ProductLifecycle\.preferences\(\), login: login \?\? \.shared\)",
+            basics, "settings use the shared login item")
+        one(r"init\(\) \{\s*_model = StateObject\(wrappedValue: AppModel\(\)\)\s*login = \.shared", view, "main window uses the shared login item")
+        # `unrevoke login on|off --yes` tells an open window to read the system again.
+        one(r"LoginItem\.announceExternalChange\(\)", commands, "command announces")
+        one(r"LoginItem\.shared\.follow\(\)", gui("UnrevokeApp.swift"), "window follows")
+        one(r"publisher\(for: NSApplication\.didBecomeActiveNotification\)\) \{ _ in\s*login\.refresh\(\)", view, "re-read on activation")
 
     def test_running_window_follows_command_writes(self):
         # settings set and shortcuts announce on the shared layer's own "configuration changed" name; the window

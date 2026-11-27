@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import ServiceManagement
 
@@ -32,7 +33,13 @@ enum AppCommandMode {
     /// `arguments` excludes argv[0]. nil means this is not a command-mode launch.
     static func run(arguments: [String]) -> Int32? {
         guard arguments.first == "--login" else { return nil }
-        return run(arguments: arguments, service: .mainApp, output: { print($0) })
+        let code = run(arguments: arguments, service: .mainApp, output: { print($0) })
+        // A window that is open in another process re-reads the system state (LoginItem.follow).
+        if ["on", "off"].contains(arguments.dropFirst().first ?? ""), arguments.contains("--yes"),
+           !arguments.contains("--dry-run") {
+            LoginItem.announceExternalChange()
+        }
+        return code
     }
 
     /// Exit codes: 0 success, 1 service/readback failure, 2 usage,
@@ -147,5 +154,80 @@ enum AppCommandMode {
         return finish(0, action == "on"
             ? text("开机自动运行已开启。", "Launch at login is enabled.")
             : text("开机自动运行已关闭。", "Launch at login is disabled."))
+    }
+}
+
+/// "Launch at login" as the system reports it. The switch in the main window, the one in
+/// Settings and `--login` all read and write through the same `LoginService`; nothing is
+/// remembered here, so a registration that macOS has not approved never shows as working.
+@MainActor
+final class LoginItem: ObservableObject {
+    static let shared = LoginItem(service: .mainApp)
+    /// Reads "not registered" and changes nothing: offscreen renders, measurements and guides.
+    static var detached: LoginItem {
+        LoginItem(service: .init(status: { .notRegistered }, register: {}, unregister: {}), openSettings: {})
+    }
+    /// Posted in this process after every read that changed the state and after every write.
+    static let changed = Notification.Name("UnrevokeLoginItemChanged")
+    private static let externalChange = Notification.Name("io.github.zengtianli.unrevoke.loginItemChanged")
+
+    @Published private(set) var status: AppCommandMode.LoginStatus
+    /// Why the last change did not go through (the system's own words); nil once a change succeeds.
+    @Published private(set) var failure: String?
+    private let service: AppCommandMode.LoginService
+    private let openSettings: () -> Void
+    private var following: NSObjectProtocol?
+
+    init(service: AppCommandMode.LoginService,
+         openSettings: @escaping () -> Void = { SMAppService.openSystemSettingsLoginItems() }) {
+        self.service = service
+        self.openSettings = openSettings
+        status = service.status()
+    }
+
+    /// What the switch shows: registered with the system, approved or not.
+    var isOn: Bool { status == .enabled || status == .requiresApproval }
+    /// Registered, but it will not launch until the user allows it in System Settings → Login Items.
+    var needsApproval: Bool { status == .requiresApproval }
+
+    /// Read the system state again (the app became active, a window appeared, a command changed it).
+    func refresh() {
+        let now = service.status()
+        guard now != status else { return }
+        status = now
+        NotificationCenter.default.post(name: LoginItem.changed, object: self)
+    }
+
+    /// The one write path for both switches. Whatever the call returns, the state is read back.
+    func set(_ on: Bool) {
+        failure = nil
+        let before = service.status()
+        let registered = before == .enabled || before == .requiresApproval
+        do {
+            // A registration that awaits approval is not registered twice: only the user can allow it.
+            if on, !registered { try service.register() }
+            if !on, registered { try service.unregister() }
+        } catch {
+            failure = error.localizedDescription
+        }
+        // Assign even when unchanged: a switch that was flipped must fall back to the real state.
+        status = service.status()
+        NotificationCenter.default.post(name: LoginItem.changed, object: self)
+    }
+
+    func openLoginItemsSettings() { openSettings() }
+
+    /// Follow changes made by `unrevoke login on|off` while a window is open.
+    func follow() {
+        guard following == nil else { return }
+        following = DistributedNotificationCenter.default().addObserver(
+            forName: LoginItem.externalChange, object: Bundle.main.bundleIdentifier, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.refresh() }
+        }
+    }
+
+    static func announceExternalChange() {
+        DistributedNotificationCenter.default().postNotificationName(
+            externalChange, object: Bundle.main.bundleIdentifier, userInfo: nil, deliverImmediately: true)
     }
 }

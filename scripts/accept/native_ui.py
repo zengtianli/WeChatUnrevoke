@@ -79,6 +79,16 @@ cat "$UNREVOKE_UI_FIXTURE/$state.json"
                 "update_source": "appStore" if state == "antiRevokeOnly" else "fixture",
                 "verdict": [],
             }))
+        # States for the Return-key checks: the blue button differs in each. "running" makes the
+        # app ask before it writes, and the self-test declines, so nothing is ever patched.
+        unprotected = json.loads((fixture / "unprotected.json").read_text())
+        for name, changes in {
+                "unprotectedRunning": {"running": True},
+                "partialRunning": {"overall": "partial", "running": True, "anti_revoke_keeptip": "patched"},
+                "brokenBundle": {"overall": "brokenBundle", "entitlements_ok": False, "entitlement_key_count": 0},
+                "unsupportedBuild": {"overall": "unsupportedBuild", "config_known": False, "config_targets": []},
+        }.items():
+            (fixture / f"{name}.json").write_text(json.dumps({**unprotected, **changes}))
         icon = ROOT / "icon/AppIcon.icns"
         if icon.is_file():
             shutil.copyfile(icon, resources / icon.name)
@@ -96,7 +106,7 @@ cat "$UNREVOKE_UI_FIXTURE/$state.json"
                        "-autoRepatch", "NO", "-everProtected", "NO", *language_args], env=env, timeout=45)
             result = json.loads((destination / "result.json").read_text())
             assert result["checks"] and all(result["checks"].values()), result
-            assert len(result["captures"]) == 5
+            assert len(result["captures"]) == 6
             if language:
                 print(f'{language}: {log.strip()}')
             else:

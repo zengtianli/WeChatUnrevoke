@@ -245,6 +245,9 @@ enum L {
     static var guard_title: String { String(localized: "Re-apply automatically after a WeChat update") }
     static var guard_note: String { String(localized: "Updates can remove patches. Reapply only after full protection previously succeeded, with WeChat closed and no password needed. Otherwise, only notify.") }
     static var guard_launchAtLogin: String { String(localized: "Launch at login") }
+    static var guard_loginNeedsApproval: String { String(localized: "Registered, but macOS has not allowed it yet. Turn on WeChatUnrevoke in System Settings → General → Login Items.") }
+    static var btn_openLoginItems: String { String(localized: "Open Login Items…") }
+    static func guard_loginFailed(_ reason: String) -> String { String(localized: "The login item was not changed: \(reason)") }
     static func notif_repatched(_ build: String) -> String { String(localized: "WeChat updated to \(build); the anti-recall patch has been re-applied automatically.") }
     static func notif_needsYou(_ build: String) -> String { String(localized: "WeChat updated to \(build) and the patch is gone. Open WeChatUnrevoke and click once to put it back.") }
 

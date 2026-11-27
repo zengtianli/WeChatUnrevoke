@@ -40,6 +40,65 @@ struct LoginCommandTests {
         return (code, value)
     }
 
+    /// The object behind both "Launch at login" switches (main window and Settings).
+    static func loginItemSwitch() {
+        var opened = 0, announced = 0
+        let observer = NotificationCenter.default.addObserver(forName: LoginItem.changed, object: nil, queue: nil) { _ in announced += 1 }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        func item(_ f: Fixture) -> LoginItem { LoginItem(service: f.service, openSettings: { opened += 1 }) }
+
+        for (state, on, pending) in [(AppCommandMode.LoginStatus.notRegistered, false, false), (.notFound, false, false),
+                                     (.unknown, false, false), (.enabled, true, false), (.requiresApproval, true, true)] {
+            let f = Fixture(state)
+            let login = item(f)
+            expect(login.isOn == on && login.needsApproval == pending && f.registrations + f.removals == 0,
+                   "switch starts from the system state, not a stored value")
+        }
+        let f = Fixture(.notRegistered)
+        let login = item(f)
+        login.set(true)
+        expect(login.isOn && !login.needsApproval && f.registrations == 1 && login.failure == nil, "on registers and reads back")
+        login.set(true)
+        expect(f.registrations == 1, "already on: not registered twice")
+        f.state = .notRegistered            // removed in System Settings behind the app's back
+        announced = 0
+        login.refresh()
+        expect(!login.isOn && announced == 1, "refresh picks up a change made outside the app")
+        login.refresh()
+        expect(announced == 1, "refresh without a change announces nothing")
+        f.registrationResult = .requiresApproval
+        login.set(true)
+        expect(login.isOn && login.needsApproval && f.registrations == 2, "pending approval is shown, not hidden behind an on switch")
+        login.set(true)
+        expect(f.registrations == 2, "a pending registration is not registered again")
+        login.openLoginItemsSettings()
+        expect(opened == 1, "the approval note opens Login Items")
+        f.state = .enabled                  // the user allowed it
+        login.refresh()
+        expect(login.isOn && !login.needsApproval, "approval is read back")
+        login.set(false)
+        expect(!login.isOn && f.removals == 1, "off unregisters")
+        login.set(false)
+        expect(f.removals == 1, "already off: nothing to remove")
+        let pending = Fixture(.requiresApproval)
+        let waiting = item(pending)
+        waiting.set(false)
+        expect(!waiting.isOn && pending.removals == 1, "off withdraws a registration that awaits approval")
+        let refused = Fixture(.notRegistered)
+        refused.registrationResult = .notRegistered
+        refused.registrationError = NSError(domain: "LoginFixture", code: 44, userInfo: [NSLocalizedDescriptionKey: "refused"])
+        let denied = item(refused)
+        denied.set(true)
+        expect(!denied.isOn && denied.failure == "refused" && refused.reads >= 2, "a refused registration falls back to the real state and says why")
+        refused.registrationError = nil
+        refused.registrationResult = .enabled
+        denied.set(true)
+        expect(denied.isOn && denied.failure == nil, "the next successful change clears the failure")
+        let detached = LoginItem.detached
+        detached.set(true)
+        expect(!detached.isOn && detached.failure == nil, "the detached item never claims to be on")
+    }
+
     static func main() {
         for args in [[], ["--ui-self-test"], ["--background-measure"], ["--other", "--login", "on"]] {
             let f = Fixture(.notRegistered)
@@ -118,6 +177,7 @@ struct LoginCommandTests {
         expect(AppCommandMode.run(arguments: ["--login", "status"], service: human.service,
                                   output: { text = $0 }) == 0 && !text.isEmpty && !text.hasPrefix("{"),
                "plain status is readable without JSON")
+        loginItemSwitch()
         print("Login command: \(checked) fixture assertions passed; no real login-item registration")
     }
 }

@@ -128,7 +128,8 @@ struct WriteFailureTests {
         let readOnly = AppModel(readOnly: true)
         await readOnly.refresh()
         precondition(readOnly.status?.overall == .unprotected)
-        precondition(!readOnly.autoRepatch && !readOnly.launchAtLogin)
+        // The login item is no longer the model's: LoginItem reads it from the system (LoginCommandTests).
+        precondition(!readOnly.autoRepatch && readOnly.primaryAction == .protect)
         precondition(NSDictionary(dictionary: preferences).isEqual(to:
             defaults.persistentDomain(forName: Bundle.main.bundleIdentifier!) ?? [:]))
         try doctor("protected")

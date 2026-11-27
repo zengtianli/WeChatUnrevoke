@@ -1157,6 +1157,23 @@
         }
       }
     },
+    "Open Login Items…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Login Items…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开登录项设置…"
+          }
+        }
+      }
+    },
     "Original engine verdict": {
       "extractionState": "manual",
       "localizations": {
@@ -1408,6 +1425,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "防撤回方式"
+          }
+        }
+      }
+    },
+    "Registered, but macOS has not allowed it yet. Turn on WeChatUnrevoke in System Settings → General → Login Items.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Registered, but macOS has not allowed it yet. Turn on WeChatUnrevoke in System Settings → General → Login Items."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已登记，但系统还没允许。请在系统设置 → 通用 → 登录项里打开 WeChatUnrevoke。"
           }
         }
       }
@@ -1816,6 +1850,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "引擎 %lld 秒没跑完，已经掐掉了。微信包很大时重签名会慢，可以再试一次。"
+          }
+        }
+      }
+    },
+    "The login item was not changed: %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The login item was not changed: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开机自动运行没改成：%@"
           }
         }
       }

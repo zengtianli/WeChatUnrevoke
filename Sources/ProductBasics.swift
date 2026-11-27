@@ -21,8 +21,13 @@ final class ProductSettings: NSObject {
     static private(set) var current: ProductSettings?
     let defaults: UserDefaults
     let shortcuts: AppShortcuts
+    /// The system's login item: the same object the main window's switch reads and writes.
+    let login: LoginItem
     let variant = NSPopUpButton()
     let autoRepatch = NSSwitch()
+    let launchAtLogin = NSSwitch()
+    let loginStatus = AppLifecycleUI.detailLabel()
+    let openLoginItems = NSButton(title: L.btn_openLoginItems, target: nil, action: nil)
     let shortcutEnabled = NSSwitch()
     let shortcutChoice = NSPopUpButton()
     let shortcutStatus = AppLifecycleUI.detailLabel()
@@ -31,8 +36,9 @@ final class ProductSettings: NSObject {
         .init(key: "r", modifiers: [.command, .shift]),
         .init(key: "r", modifiers: [.command, .option])]
 
-    init(defaults: UserDefaults) {
+    init(defaults: UserDefaults, login: LoginItem) {
         self.defaults = defaults
+        self.login = login
         shortcuts = AppShortcuts(defaults: defaults) {
             NotificationCenter.default.post(name: .consoleRefresh, object: nil)
         }
@@ -41,21 +47,25 @@ final class ProductSettings: NSObject {
         variant.itemArray[0].representedObject = "keeptip"
         variant.itemArray[1].representedObject = "silent"
         shortcutChoice.addItems(withTitles: ["⌘R", "⇧⌘R", "⌥⌘R"])
-        for control in [variant, autoRepatch, shortcutEnabled, shortcutChoice] as [NSControl] {
+        for control in [variant, autoRepatch, launchAtLogin, shortcutEnabled, shortcutChoice] as [NSControl] {
             control.target = self; control.action = #selector(changed(_:))
         }
+        openLoginItems.target = self; openLoginItems.action = #selector(openLoginItemsSettings)
+        openLoginItems.controlSize = .small; openLoginItems.bezelStyle = .rounded
+        // The main window (or `unrevoke login`) changed it: this switch follows.
+        NotificationCenter.default.addObserver(self, selector: #selector(loginChanged), name: LoginItem.changed, object: login)
         refresh()
     }
 
-    static func install(configuration: AppConfiguration) {
-        let settings = ProductSettings(defaults: ProductLifecycle.preferences())
+    static func install(configuration: AppConfiguration, login: LoginItem? = nil) {
+        let settings = ProductSettings(defaults: ProductLifecycle.preferences(), login: login ?? .shared)
         current = settings
         configuration.onChange = {
             settings.refresh()
             NotificationCenter.default.post(name: .unrevokePreferencesChanged, object: nil)
         }
         AppLifecycleUI.shared.productGroups = { settings.groups() }
-        AppLifecycleUI.shared.willShow = { settings.shortcuts.installMenu(); settings.refresh() }
+        AppLifecycleUI.shared.willShow = { settings.shortcuts.installMenu(); settings.login.refresh(); settings.refresh() }
         settings.shortcuts.installMenu()
         settings.refresh()
     }
@@ -64,6 +74,7 @@ final class ProductSettings: NSObject {
         let value = defaults.string(forKey: "variant") ?? "keeptip"
         variant.selectItem(at: value == "silent" ? 1 : 0)
         autoRepatch.state = defaults.object(forKey: "autoRepatch") as? Bool ?? true ? .on : .off
+        refreshLogin()
         shortcuts.refresh()
         shortcuts.menuItem?.title = L.btn_recheck
         shortcutEnabled.state = shortcuts.enabled ? .on : .off
@@ -73,7 +84,25 @@ final class ProductSettings: NSObject {
         shortcutStatus.stringValue = shortcuts.displayText
     }
 
+    /// The switch shows what the system reports, never a remembered value.
+    func refreshLogin() {
+        launchAtLogin.state = login.isOn ? .on : .off
+        openLoginItems.isHidden = !login.needsApproval
+        loginStatus.stringValue = login.failure.map(L.guard_loginFailed)
+            ?? (login.needsApproval ? L.guard_loginNeedsApproval : "")
+        loginStatus.isHidden = loginStatus.stringValue.isEmpty
+    }
+
+    @objc func loginChanged() { refreshLogin() }
+    @objc func openLoginItemsSettings() { login.openLoginItemsSettings() }
+
     @objc func changed(_ sender: NSControl) {
+        if sender === launchAtLogin {
+            // Not a stored preference: write the system's login item and read it back.
+            login.set(launchAtLogin.state == .on)
+            refreshLogin()
+            return
+        }
         do {
             switch sender {
             case variant: defaults.set(variant.selectedItem?.representedObject as? String, forKey: "variant")
@@ -89,11 +118,19 @@ final class ProductSettings: NSObject {
         } catch { refresh(); shortcutStatus.stringValue = error.localizedDescription }
     }
 
+    /// "Open Login Items…" appears only while the registration awaits the user's approval.
+    private lazy var loginControls: NSStackView = {
+        let stack = NSStackView(views: [openLoginItems, launchAtLogin])
+        stack.spacing = 8
+        return stack
+    }()
+
     func groups() -> [NSView] {
         [AppLifecycleUI.group(String(localized: "Protection preferences"), rows: [
             AppLifecycleUI.row(String(localized: "Recall notice"), accessory: variant),
             AppLifecycleUI.row(String(localized: "Reapply after updates"),
-                detail: AppLifecycleUI.detailLabel(String(localized: "Requires no password, WeChat closed and prior protection. Restoring settings does not authorize patching.")), accessory: autoRepatch)]),
+                detail: AppLifecycleUI.detailLabel(String(localized: "Requires no password, WeChat closed and prior protection. Restoring settings does not authorize patching.")), accessory: autoRepatch),
+            AppLifecycleUI.row(L.guard_launchAtLogin, detail: loginStatus, accessory: loginControls)]),
          AppLifecycleUI.group(String(localized: "Application shortcuts"), rows: [
             AppLifecycleUI.row(String(localized: "Enable refresh shortcut"), detail: shortcutStatus, accessory: shortcutEnabled),
             AppLifecycleUI.row(String(localized: "Key binding"),
@@ -150,7 +187,9 @@ enum ProductBasicsSelfTest {
         let item = NSMenuItem(); item.submenu = NSMenu(title: "WeChatUnrevoke"); root.addItem(item)
         app.mainMenu = root
         let config = ProductLifecycle.makeConfiguration()
-        ProductSettings.install(configuration: config)
+        // A stand-in for the system's login item: this run never registers a real one.
+        let loginFixture = LoginItemFixture()
+        ProductSettings.install(configuration: config, login: loginFixture.item)
         AppLifecycleUI.install(name: ProductLifecycle.name, configuration: config,
                                updateSource: ProductLifecycle.updateSource(), startConfiguration: false)
         var checks: [String: Bool] = [:]
@@ -163,6 +202,36 @@ enum ProductBasicsSelfTest {
             settings.variant.selectItem(at: 1); act(settings.variant)
             settings.autoRepatch.state = .off; act(settings.autoRepatch)
             checks["settings.real_control_actions"] = settings.defaults.string(forKey: "variant") == "silent" && !settings.defaults.bool(forKey: "autoRepatch")
+            // "Launch at login" in Settings is the same system login item as the main window's switch.
+            let login = loginFixture.item
+            loginFixture.state = .enabled          // enabled elsewhere while Settings was closed
+            AppLifecycleUI.shared.willShow?()      // opening Settings reads the system again
+            checks["settings.login_switch_reads_system_state"] = settings.launchAtLogin.state == .on
+                && settings.openLoginItems.isHidden && settings.loginStatus.isHidden
+            settings.launchAtLogin.state = .off; act(settings.launchAtLogin)
+            let turnedOff = loginFixture.removals == 1 && !login.isOn && settings.launchAtLogin.state == .off
+            loginFixture.grant = .requiresApproval  // macOS registers it but waits for the user
+            settings.launchAtLogin.state = .on; act(settings.launchAtLogin)
+            checks["settings.login_switch_real_action_and_readback"] = turnedOff && loginFixture.registrations == 1
+                && settings.launchAtLogin.state == .on && login.needsApproval && !settings.openLoginItems.isHidden
+                && settings.loginStatus.stringValue == L.guard_loginNeedsApproval && !settings.loginStatus.isHidden
+            act(settings.openLoginItems)
+            checks["settings.login_open_login_items_button"] = loginFixture.settingsOpened == 1
+            login.set(false)                        // what the main window's switch does
+            let followedOff = settings.launchAtLogin.state == .off && settings.openLoginItems.isHidden
+            loginFixture.grant = .enabled
+            login.set(true)
+            checks["settings.login_switch_follows_main_window"] = followedOff && settings.launchAtLogin.state == .on
+                && settings.loginStatus.isHidden
+            login.set(false)
+            loginFixture.refusal = NSError(domain: "LoginFixture", code: 1,
+                                           userInfo: [NSLocalizedDescriptionKey: "fixture refusal"])
+            settings.launchAtLogin.state = .on; act(settings.launchAtLogin)
+            checks["settings.login_switch_falls_back_when_refused"] = settings.launchAtLogin.state == .off
+                && settings.loginStatus.stringValue.contains("fixture refusal") && !login.isOn
+            // Leave the row in its fullest state for the offscreen renders below.
+            loginFixture.refusal = nil; loginFixture.grant = .requiresApproval
+            settings.launchAtLogin.state = .on; act(settings.launchAtLogin)
             settings.shortcutChoice.selectItem(at: 1); act(settings.shortcutChoice)
             var refreshes = 0
             let observer = NotificationCenter.default.addObserver(forName: .consoleRefresh, object: nil, queue: nil) { _ in refreshes += 1 }

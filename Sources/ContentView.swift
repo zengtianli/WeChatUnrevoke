@@ -10,17 +10,22 @@ import SwiftUI
 
 struct ContentView: View {
     @StateObject private var model: AppModel
+    /// The system's login item, shared with the copy of this switch in Settings.
+    @ObservedObject private var login: LoginItem
     @State private var showDetails = false
     private let automaticallyStart: Bool
 
     init() {
         _model = StateObject(wrappedValue: AppModel())
+        login = .shared
         automaticallyStart = true
     }
 
     /// Use the same native view in the isolated, offscreen acceptance app.
-    init(model: AppModel, automaticallyStart: Bool, showDetails: Bool = false) {
+    /// Unless one is passed in, the login item is a detached one that never touches the system.
+    init(model: AppModel, automaticallyStart: Bool, showDetails: Bool = false, login: LoginItem? = nil) {
         _model = StateObject(wrappedValue: model)
+        self.login = login ?? .detached
         self.automaticallyStart = automaticallyStart
         _showDetails = State(initialValue: showDetails)
     }
@@ -66,13 +71,17 @@ struct ContentView: View {
             footer
         }
         .frame(minWidth: 560, minHeight: 520)
-        .task { if automaticallyStart { model.start() } }
+        .task { if automaticallyStart { model.start(); login.refresh() } }
         .onDisappear { close() }
         .onReceive(NotificationCenter.default.publisher(for: .consoleRefresh)) { _ in
             Task { await recheck() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .unrevokePreferencesChanged)) { _ in
             if automaticallyStart { model.reloadPortablePreferences() }
+        }
+        // Back from System Settings (or anywhere else): show what the system says now.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            login.refresh()
         }
         .overlay(alignment: .bottom) { toastView }
         .animation(.easeInOut(duration: 0.18), value: model.status)
@@ -109,29 +118,24 @@ struct ContentView: View {
                 Text(model.busyMessage.isEmpty ? L.flow_working : model.busyMessage)
                     .font(.callout).foregroundStyle(.secondary)
             } else {
+                // The blue button is the default button: Return presses it, like a click.
+                // Both go through AppModel.pressPrimary. "Restore WeChat" never takes Return.
+                if let primary = model.primaryAction {
+                    Button(primaryTitle(primary)) { model.pressPrimary(keyRepeat: Self.currentKeyIsRepeat) }
+                        .buttonStyle(.borderedProminent).controlSize(.large)
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(!model.primaryEnabled)
+                }
                 switch model.status?.overall {
-                case .unprotected:
-                    Button(L.btn_protect) { Task { await model.protectNow() } }
-                        .buttonStyle(.borderedProminent).controlSize(.large)
-                case .partial:
-                    Button(L.btn_repair) { Task { await model.protectNow() } }
-                        .buttonStyle(.borderedProminent).controlSize(.large)
-                case .protected, .antiRevokeOnly:
-                    Button(L.btn_recheck) { Task { await refresh() } }.controlSize(.large)
-                case .brokenBundle, .mixed:
-                    Button(L.btn_reinstall) {
-                        NSWorkspace.shared.open(URL(string: "https://mac.weixin.qq.com")!)
-                    }
-                    .buttonStyle(.borderedProminent).controlSize(.large)
+                case .protected, .antiRevokeOnly, .brokenBundle, .mixed:
                     Button(L.btn_recheck) { Task { await refresh() } }.controlSize(.large)
                 case .unsupportedBuild, .none:
-                    Button(L.btn_recheck) { Task { await recheck() } }
-                        .buttonStyle(.borderedProminent).controlSize(.large)
-                        .disabled(model.updatingConfig)
                     if model.updatingConfig {
                         ProgressView().controlSize(.small)
                         Text(L.flow_updatingConfig).font(.callout).foregroundStyle(.secondary)
                     }
+                case .unprotected, .partial:
+                    EmptyView()
                 }
                 if model.status?.needsAdmin == true {
                     Label(L.det_admin, systemImage: "lock")
@@ -139,6 +143,21 @@ struct ContentView: View {
                 }
             }
         }
+    }
+
+    private func primaryTitle(_ action: AppModel.PrimaryAction) -> String {
+        switch action {
+        case .protect: return L.btn_protect
+        case .repair: return L.btn_repair
+        case .downloadWeChat: return L.btn_reinstall
+        case .recheck: return L.btn_recheck
+        }
+    }
+
+    /// Return held down: the system repeats the key. Only the first press counts.
+    private static var currentKeyIsRepeat: Bool {
+        guard let event = NSApp.currentEvent, event.type == .keyDown else { return false }
+        return event.isARepeat
     }
 
     private struct Look { let symbol: String; let tint: Color; let title: String; let subtitle: String }
@@ -299,7 +318,20 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 8) {
             Toggle(L.guard_title, isOn: $model.autoRepatch)
             Text(L.guard_note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Toggle(L.guard_launchAtLogin, isOn: $model.launchAtLogin).padding(.top, 4)
+            // Reads the system's login item every time; the same one as the switch in Settings.
+            Toggle(L.guard_launchAtLogin, isOn: Binding(get: { login.isOn }, set: { login.set($0) }))
+                .padding(.top, 4)
+            if login.needsApproval {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(L.guard_loginNeedsApproval).font(.caption).foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button(L.btn_openLoginItems) { login.openLoginItemsSettings() }.controlSize(.small)
+                }
+            }
+            if let failure = login.failure {
+                Text(L.guard_loginFailed(failure)).font(.caption).foregroundStyle(.orange)
+                    .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
@@ -346,6 +378,24 @@ private extension View {
     }
 }
 
+/// A stand-in for the system's login item: self-tests flip it without touching the real one.
+@MainActor
+final class LoginItemFixture {
+    var state = AppCommandMode.LoginStatus.notRegistered
+    /// What the system answers to a registration (`.requiresApproval`: the user has to allow it).
+    var grant = AppCommandMode.LoginStatus.enabled
+    var refusal: Error?
+    var registrations = 0, removals = 0, settingsOpened = 0
+    lazy var item = LoginItem(service: .init(status: { self.state }, register: {
+        self.registrations += 1
+        if let refusal = self.refusal { throw refusal }
+        self.state = self.grant
+    }, unregister: {
+        self.removals += 1
+        self.state = .notRegistered
+    }), openSettings: { self.settingsOpened += 1 })
+}
+
 /// In-process native UI acceptance. The runner provides a disposable app bundle
 /// and a doctor-only fixture executable; this never operates on installed WeChat.
 @MainActor
@@ -384,9 +434,14 @@ enum NativeUISelfTest {
         try require(Engine.secondWeChatPath.hasPrefix(fixture.path + "/"), "The second WeChat must be a disposable location too")
         try require(!UserDefaults.standard.bool(forKey: "autoRepatch"), "Automatic writes must be disabled")
         defer { UserDefaults.standard.removePersistentDomain(forName: bundleID) }
-        let model = AppModel(confirmAction: { _, _, _ in false })
+        // Every confirmation is declined and recorded; "Download WeChat" is recorded, not opened.
+        var confirms: [String] = [], opened: [URL] = []
+        let model = AppModel(confirmAction: { _, _, ok in confirms.append(ok); return false },
+                             openURL: { opened.append($0) })
         model.autoRepatch = false
-        let view = ContentView(model: model, automaticallyStart: false, showDetails: true)
+        let loginFixture = LoginItemFixture()
+        let login = loginFixture.item
+        let view = ContentView(model: model, automaticallyStart: false, showDetails: true, login: login)
         let hosting = NSHostingView(rootView: view
             .transaction { $0.animation = nil; $0.disablesAnimations = true }
             .background(Color(nsColor: .windowBackgroundColor)))
@@ -470,6 +525,111 @@ enum NativeUISelfTest {
         checks["native_view_minimum_size"] = hosting.bounds.width >= 560 && hosting.bounds.height >= 520
         checks["no_visible_or_key_windows"] = !window.isVisible && !window.isKeyWindow
             && NSApplication.shared.windows.allSatisfy { !$0.isVisible && !$0.isKeyWindow }
+
+        // ── Return presses the blue button ────────────────────────────────────────────
+        // A real key-down event goes to the hosted production view (never to the system's
+        // event queue); the button's action and the key share AppModel.pressPrimary.
+        func pressReturn(in target: NSWindow, repeating: Bool = false) -> Bool {
+            target.contentView?.layoutSubtreeIfNeeded()
+            guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: target.windowNumber, context: nil,
+                characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: repeating, keyCode: 36) else { return false }
+            return target.performKeyEquivalent(with: event)
+        }
+        func settle(_ done: () -> Bool) async throws {
+            for _ in 0..<80 where !done() { try await Task.sleep(for: .milliseconds(25)) }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        func show(_ name: String) async throws {
+            try state(name)
+            await view.refresh()
+            try await Task.sleep(for: .milliseconds(150))
+            hosting.layoutSubtreeIfNeeded()
+        }
+
+        // WeChat is running: Return asks before quitting it, exactly like a click. Declined → nothing written.
+        try await show("unprotectedRunning")
+        let handledProtect = pressReturn(in: window)
+        try await settle { confirms.count == 1 }
+        checks["return_presses_turn_on_and_asks_before_quitting_wechat"] = handledProtect
+            && model.primaryAction == .protect && confirms == [L.btn_quitWeChatAndGo]
+            && model.status?.overall == .unprotected && model.errorMessage == nil && !model.isBusy
+        // Holding Return down repeats the key; only the first press counts.
+        checks["held_return_presses_nothing"] = model.pressPrimary(keyRepeat: true) == nil
+        try await Task.sleep(for: .milliseconds(150))
+        checks["held_return_presses_nothing"] = checks["held_return_presses_nothing"] == true && confirms.count == 1
+
+        try await show("partialRunning")
+        let handledRepair = pressReturn(in: window)
+        try await settle { confirms.count == 2 }
+        checks["return_presses_complete_the_patch"] = handledRepair && model.primaryAction == .repair
+            && confirms.count == 2 && model.status?.overall == .partial
+
+        try await show("brokenBundle")
+        let handledDownload = pressReturn(in: window)
+        try await settle { opened.count == 1 }
+        checks["return_presses_download_wechat"] = handledDownload && model.primaryAction == .downloadWeChat
+            && opened == [AppModel.weChatDownload] && confirms.count == 2
+
+        // Already on: "Check again" is not blue, "Restore WeChat" never takes Return.
+        try await show("protected")
+        let handledProtected = pressReturn(in: window)
+        try await Task.sleep(for: .milliseconds(200))
+        checks["return_does_nothing_when_already_on"] = !handledProtected && model.primaryAction == nil
+            && confirms.count == 2 && opened.count == 1 && model.status?.overall == .protected
+
+        // Not covered yet: the blue button is "Check again". Pressing it downloads the patch
+        // database, so only the mapping is checked here (no network in this run).
+        try await show("unsupportedBuild")
+        checks["return_is_check_again_when_not_covered"] = model.primaryAction == .recheck && model.primaryEnabled
+
+        // Nothing checked yet (a second, fresh window): Return is "Check again" and runs the check.
+        try state("protected")
+        let fresh = AppModel(confirmAction: { _, _, _ in false }, openURL: { _ in })
+        fresh.autoRepatch = false
+        let freshHosting = NSHostingView(rootView: ContentView(model: fresh, automaticallyStart: false))
+        let freshWindow = NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: 620, height: 720),
+                                   styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        freshWindow.isReleasedWhenClosed = false
+        freshWindow.contentView = freshHosting
+        defer { fresh.stop(); freshWindow.close() }
+        freshHosting.layoutSubtreeIfNeeded()
+        let uncheckedAction = fresh.primaryAction
+        let handledUnchecked = pressReturn(in: freshWindow)
+        try await settle { fresh.status != nil }
+        checks["return_checks_again_before_the_first_result"] = handledUnchecked && uncheckedAction == .recheck
+            && fresh.status?.overall == .protected
+
+        // ── "Launch at login" shows what the system reports ───────────────────────────
+        try await show("protected")
+        checks["login_switch_starts_from_system_state"] = !login.isOn && !login.needsApproval
+        // The system registers it but wants the user's approval: on, with the note and its button.
+        loginFixture.grant = .requiresApproval
+        login.set(true)
+        checks["login_switch_reads_back_pending_approval"] = login.isOn && login.needsApproval
+            && loginFixture.registrations == 1 && login.failure == nil
+        try await Task.sleep(for: .milliseconds(150))
+        try capture("login-needs-approval", height: 1100) // tall enough to show the switch at the bottom
+        // The user allows it in System Settings and comes back: the note goes away without a click.
+        loginFixture.state = .enabled
+        NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+        try await settle { !login.needsApproval }
+        checks["login_switch_rereads_when_app_becomes_active"] = login.isOn && !login.needsApproval
+            && loginFixture.registrations == 1
+        login.set(false)
+        checks["login_switch_off_unregisters"] = !login.isOn && loginFixture.removals == 1
+        // The system refuses: the switch falls back to off and says why.
+        loginFixture.refusal = NSError(domain: "LoginFixture", code: 1,
+                                       userInfo: [NSLocalizedDescriptionKey: "fixture refusal"])
+        login.set(true)
+        checks["login_switch_falls_back_when_refused"] = !login.isOn && login.failure == "fixture refusal"
+            && loginFixture.registrations == 2
+        loginFixture.refusal = nil
+        login.set(false)
+        checks["login_never_touched_the_real_login_item"] = loginFixture.settingsOpened == 0
+        checks["no_visible_or_key_windows_after_keys"] = !window.isVisible && !window.isKeyWindow
+            && NSApplication.shared.windows.allSatisfy { !$0.isVisible && !$0.isKeyWindow }
+
         view.close() // The same cleanup path used by ContentView.onDisappear.
         window.close()
         checks["close_action"] = !window.isVisible && !model.isBusy
