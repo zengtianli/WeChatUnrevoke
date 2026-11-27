@@ -107,8 +107,10 @@ final class AppShortcuts: NSObject {
               binding.modifiers.contains(.command), binding.modifiers.subtracting(allowed).isEmpty else {
             throw AppUpdateError("应用快捷键须为 ⌘ 加单个字母或数字，可另加 ⇧、⌥、⌃。")
         }
-        let reserved = Set(["q", "w", "h", "m", "c", "v", "x", "z", "a"])
-        if binding.modifiers == .command && reserved.contains(binding.key.lowercased()) {
+        // ⌘G / ⇧⌘G 是查找下一处 / 上一处（PageFind.swift；本人 2026-11-27，owner-standard 第 6 条），产品自己的功能不占
+        let reserved = Set(["q", "w", "h", "m", "c", "v", "x", "z", "a", "g"])
+        let key = binding.key.lowercased()
+        if (binding.modifiers == .command && reserved.contains(key)) || (binding.modifiers == [.command, .shift] && key == "g") {
             throw AppUpdateError("此组合保留给系统或编辑菜单，请选择其他快捷键。")
         }
     }
@@ -215,14 +217,12 @@ final class AppShortcuts: NSObject {
     /// CLI/JSON contract: stays byte-identical whatever the system language is.
     var descriptionText: String {
         if cleared { return "未设置" }
-        return
-        registrationError ?? ((enabled ? "已启用：" : "已关闭，配置保留：") + comboText + (scope == .global ? "（全局）" : "（只在本 App 内生效）"))
+        return registrationError ?? ((enabled ? "已启用：" : "已关闭，配置保留：") + comboText + (scope == .global ? "（全局）" : "（只在本 App 内生效）"))
     }
     /// Window text in the user's language; never put it in CLI output.
     var displayText: String {
         if cleared { return ShortcutText.pick("Not set", "未设置") }
-        return
-        registrationError ?? ((enabled ? ShortcutText.pick("On: ", "已启用：") : ShortcutText.pick("Off, setting kept: ", "已关闭，配置保留：")) +
+        return registrationError ?? ((enabled ? ShortcutText.pick("On: ", "已启用：") : ShortcutText.pick("Off, setting kept: ", "已关闭，配置保留：")) +
         comboText + (scope == .global ? ShortcutText.pick(" (global)", "（全局）") : ShortcutText.pick(" (only inside this app)", "（只在本 App 内生效）")))
     }
 }
