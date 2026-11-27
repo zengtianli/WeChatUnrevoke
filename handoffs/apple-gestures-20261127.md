@@ -28,7 +28,7 @@
 
 - 按住回车不放：只算第一下，连发的不算。
 - 「还原微信」「移除…」不挂回车，只能点。
-- 「微信正在运行」确认框里，回车 = 第一个按钮「退出微信并继续」（系统默认，原来就是这样，这一轮没改）。
+- 「微信正在运行」确认框里，回车 = 第一个按钮「退出微信并继续」（系统默认，原来就是这样，这一轮没改）。11-28 起只认新按下的一次，按住不放的连发进不了框，见下面“补四件”。
 - ⌘R 重新检查、⌘, 设置：原来就有，没动。
 
 开机自动运行（主窗口最下面，和 ⌘, 设置 →「微信保护偏好」里各一个）：
@@ -83,7 +83,7 @@
 
 ## 留给下一轮或要本人定的
 
-- `unrevoke login status` 在本机返回 `notFound`、退出 1（没登记过的 App 系统就报这个）。界面按“关”处理、拨开时照常登记；命令行把它当错误，`login on` 也因此拒绝。要不要让命令行也把 `notFound` 当“没开”，这一轮没改。
+- `unrevoke login status` 在本机返回 `notFound`、退出 1（没登记过的 App 系统就报这个）。界面按“关”处理、拨开时照常登记；命令行把它当错误，`login on` 也因此拒绝。要不要让命令行也把 `notFound` 当“没开”，这一轮没改。（11-28 已改，见下面“补四件”一节。）
 - Chapter 本地化流水线发现不了英文作键的新文字（它只扫中文字面量）：这款的键是英文，新加的三句不会自己进待译清单。这一轮用流水线自己的读写函数把三条键的骨架加进 `Localizable.xcstrings`，再照流水线出清单、填中文、`--import --write` 导入。
 - `chapter l10n run` 会把当前工作区构建装进 /Applications（这一轮提交前它装过一次，当时 build 号还是 171）；之后用装机脚本装的 172 覆盖了。
 - 发版时：`docs/demo/current-guide.json` 的 `reused_for` 要按新源码摘要补，`not_covered` 里写上“开机自动运行待放行提示、设置里的开机自动运行”。
@@ -92,5 +92,62 @@
 
 - a413a7c WeChatUnrevoke：回车按蓝色主按钮；开机自动运行读回系统状态，设置里也放一份
 - 本文件和方案里的“已做”标注另一个提交。
+
+没有推送、没有发版、没有升版本号。
+
+## 11-28 补四件（第一轮核验留下的，主会话定了补上）
+
+依据 `~/Apps/handoffs/apple-gestures-rollout-20261127.md`「批 1 结果」里给 WeChatUnrevoke 定的后续。只做这四件，方案里别的根没碰，没有跳过的。
+
+| 件 | 做成什么 |
+|---|---|
+| 按住回车的连发进了确认框 | 所有确认框（微信正在运行、还原微信、第二个微信的创建 / 移除 / 正在运行）都走 `ConfirmDialog.ask`（`Sources/ViewModel.swift`）。框开着时，连发的按键（`isARepeat`）一律丢掉，所以默认按钮「退出微信并继续」只认新按下的那一次。框一关，过滤器就撤掉，别处的键不受影响。 |
+| 只开着设置窗时，放行后提示不消失 | 设置窗自己听“App 回到前台”，回来时先让 `LoginItem` 重读系统状态再画（`ProductSettings.appBecameActive`）。主窗口关着、只开着设置窗，去系统设置放行后切回来，橙色提示自己消失。 |
+| `LoginItem.refresh()` 不清 failure | `refresh()` 和 `set()` 读回之后，如果状态已经是那次被拒的改动想要的样子（想开、现在开着；想关、现在关着），就清掉原因；还不是就留着。 |
+| 命令行 `login status` 把 notFound 当失败 | 和界面一致：notFound（系统里从没登记过）就是“没开”。`unrevoke login status` 退出 0，写「开机自动运行没开（系统里还没有登记过本应用）。」，JSON 里 `status: notFound`、`enabled: false`；`login off` 视为已经关着、不动；`login on` 照常登记，读回 enabled 才算成。只有 unknown 才报 `service_unavailable`。`unrevoke login --help` 加了一行说明。 |
+
+### 试键表（这一轮变了的）
+
+| 操作 | 现在 |
+|---|---|
+| 微信开着、还没打补丁，按住回车不放 | 第一下按蓝色主按钮，弹「微信正在运行」；之后一直按着什么都不会发生；松开再按一次回车 = 退出微信并继续；点「取消」照旧取消 |
+| 同上，按住小键盘 Enter | 同上 |
+| 只开着 ⌘, 设置：拨开「开机自动运行」，系统要放行 → 去系统设置放行 → 切回来 | 橙字提示和「打开登录项设置…」自己消失，开关开着 |
+| 上次拨开被拒（下面写着原因）→ 之后在系统设置里打开 → 切回来 | 原因那行消失，开关开着 |
+| 终端 `unrevoke login status`（本机从没登记过） | 「开机自动运行没开（系统里还没有登记过本应用）。」，退出 0 |
+| 终端 `unrevoke login on --yes` | 照常登记、读回；系统要放行时报 `requires_approval` |
+
+### 验到哪（全部离屏，没动键盘、鼠标、剪贴板）
+
+- **本款测试** `tests/run.sh`：全过。pytest 138 项、登录命令 123 条断言（含 notFound 的 status / off / on / dry-run、读回 notFound 的 off、仍读 notFound 的 on 报 state_mismatch，和 failure 的留与清）、WriteFailure / WriteHistory / ConfigRefresh 全 PASS。编译 0 警告：上一轮新加的 `ConfirmDialog.ask` 默认参数有一条主线程隔离警告，这一轮把参数标成 `@MainActor` 修掉。
+- **离屏界面验收** `scripts/accept/native_ui.py`：27/27（原 24 项 + 新 3 项），6 张离屏截图。新 3 项：`held_return_never_confirms_the_dialog`（用真的 NSAlert 和它的过滤器，`present` 替身代替 runModal、不出窗口；框开着时把按住的回车和小键盘 Enter，即 `isARepeat` 的 keyCode 36 / 76，经 `NSApp.sendEvent` 送进去，两下都被丢掉、没确认；框关后过滤器撤掉；默认按钮仍是回车）、`fresh_return_still_reaches_the_dialog`（新按下的一次放行、连发的不放）、`login_failure_clears_once_the_system_reads_on`（被拒后系统改成开着，回到前台原因清掉）。
+- **设置窗自检**（`product_basics`，Chapter 候选包 1.0.18 (174)，源码摘要 1141f918…）：整项 39/39，其中设置窗界面 23/23（新 2 项：`settings.login_rereads_when_app_becomes_active`、`settings.login_failure_clears_once_the_system_reads_on`）。上一轮红的 update options 那步（根因在共享原版）随 Dev 53eabef 的副本同步变绿。
+- **反向验证**（改完都还原，逐字节核对过）：① 把确认框的过滤器改成全放行，native_ui 新 2 项变红；② 把设置窗回到前台时的 `login.refresh()` 去掉，同源码离屏包里跑设置窗自检，两项登录重读变红。②用的临时包没放更新源，`updates.real_check_result_in_window` 在好坏两版都红，跟这项无关，正式验收里是过的。
+- **Chapter `sop accept`**：functionality、recovery（9 项）、privacy（运行 6 项、公开边界 9 项）、native_ui、product_basics、agent_cli（界面功能对照 40 项：命令 33、只在窗口 7、暂缺 0）、cli_entry、图标、主页、视频都 passed；localization 见“装机”一行。
+
+### 装机
+
+- `chapter l10n run --app unrevoke-mac`：passed（strings → 装机 → 中英离屏截图 → 检查）。这一轮没有新界面文字，跑它是因为源码变了截图要按当前源码重验。装机那步走 `sop.install`（`scripts/install-local.py`，经共享替换入口）。
+- 回读 `/Applications/WeChatUnrevoke.app`：1.0.18 (176)，`codesign --verify --deep --strict` 过，`unrevoke --version` 为 1.0.18 (176)，构建回执源码摘要 1141f918… 与验收用的候选包 174 是同一份源码（提交 5c86d40，工作区干净）。
+- 装之前界面没在跑，装完也没有替本人打开（装完核过没有进程）。
+- 装机那份真跑只读的 `unrevoke login status`：本机从没登记过，读成「Launch at login is off (this app has never been registered with the system).」，退出 0；`--json` 为 `ok: true, status: notFound, enabled: false`。`unrevoke login --help` 里有 notFound 那行。
+- `chapter sop run --test-only --now`：测试 ok（03:04）。看板上 contract 那条红是原来就红的 `tests/clean_env.py:17`；“未验证覆盖”是因为整套 `accept --all` 那一次判了 ok=false（见下），逐项单跑的证据在 `perf/acceptance/`。
+
+### 红的、要说的
+
+- **Chapter 整套 `accept --all` 第一次跑，四项判“候选包构建失败”，不是这一轮源码的问题**：几项并行时第二条候选包构建被放进预热的克隆槽（`~/Library/Caches/chapter/clones/062e611c1d4c-1`，11-08 建的）。克隆按 `git ls-files` 只带没被忽略的文件，本仓 `project.yaml` 是忽略文件，不在里面；`build.sh` 第 196 行签名前跑 `display_name.py stamp --project`，找不到 project.yaml 就退出 1（“没给 --name，…/project.yaml 也不存在”）。recovery、privacy、native_ui、product_basics 因此判红，后面几项又复用了“同一份源码刚构建失败”。逐项单跑（走仓里的候选包）都过。属于共享件（Chapter 克隆不带忽略的 project.yaml，或 display_name 在没有 project.yaml 时该怎么办），这一轮没改，报给主会话。
+- `tests/clean_env.py:17` 契约项（验收写死测 /Applications）：原来就红，这一轮没跑也没碰。
+
+### 没上屏验的
+
+- 真窗口里按住回车：确认框出来后，真实模态循环里系统派来的连发回车是不是也先过本地监听器，没上屏按过（自检验的是同一个过滤器在 `NSApp.sendEvent` 上的效果）。
+- 真的切到系统设置再切回来：自检里是发“App 回到前台”的通知来模拟。
+- 真实登录项一次没拨（`login on` 会改本人的登录项）；`login on` 照常登记只在替身上验过。`unrevoke login status` 在装机那份上真跑过（只读，见“装机”）。
+
+### 提交
+
+- f09d33c WeChatUnrevoke：同步 swift-shared 共享副本到现行原版（Dev 53eabef）
+- 5c86d40 WeChatUnrevoke：按住回车的连发进不了确认框；设置窗回到前台重读登录项；读回已是想要的状态就清掉旧的被拒原因；命令行 login 把 notFound 当没开
+- 本节和方案里的标注另一个提交。
 
 没有推送、没有发版、没有升版本号。

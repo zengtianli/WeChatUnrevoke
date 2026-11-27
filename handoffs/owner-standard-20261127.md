@@ -87,7 +87,7 @@
 
 共享模块：无。工作量：中。和第 1 条一起做才有意义。
 
-### 6. 回车按不动蓝色主按钮（已做 11-27，见 apple-gestures-20261127.md）
+### 6. 回车按不动蓝色主按钮（已做 11-27，见 apple-gestures-20261127.md；11-28 补：按住回车的连发进不了确认框，同文件“补四件”一节）
 
 根 6（蓝色默认键就是回车）；功能“键盘能走完” · **低** · 主窗口
 
@@ -97,7 +97,7 @@
 
 共享模块：无。工作量：小。不改样子，可以直接改。
 
-### 7. 开机自动运行不在设置里；开关不读回系统状态（后半条为补）（已做 11-27，见 apple-gestures-20261127.md）
+### 7. 开机自动运行不在设置里；开关不读回系统状态（后半条为补）（已做 11-27，见 apple-gestures-20261127.md；11-28 补：设置窗回到前台重读、读回好了清掉旧原因、命令行 notFound 当没开，同文件“补四件”一节）
 
 功能“设置和语言”；根 6、根 2 · **低** · 设置窗、主窗口
 
@@ -198,7 +198,7 @@ sop:
 - 确认框（NSAlert）的取消按钮标题是本地化的「取消」（`Sources/Models.swift:210`），中文界面下按 Esc 能不能取消没实测；不行的话给第二个按钮显式设 Esc。
 - 没设通知代理时，点通知能不能把窗口带到前台、App 在前台时横幅显不显示，没实测。
 - ⌘W 关窗后 App 留在 Dock 里、开机自动运行时弹窗口，是按 SwiftUI WindowGroup 的默认行为推的，没实测。
-- `unrevoke login status --json` 在本机（2026-11-26）返回 ok=false、status=notFound、error=service_unavailable、退出 1；界面那边同一状态显示为“关”（`Sources/ViewModel.swift:76` 只认 `.enabled`）。没查是 `SMAppService.mainApp` 从没登记过时就报 notFound，还是这份装机的登录项服务真有问题；如果是前者，命令行把正常的“没开”报成了错误，agent 读回会失败。
+- `unrevoke login status --json` 在本机（2026-11-26）返回 ok=false、status=notFound、error=service_unavailable、退出 1；界面那边同一状态显示为“关”（`Sources/ViewModel.swift:76` 只认 `.enabled`）。没查是 `SMAppService.mainApp` 从没登记过时就报 notFound，还是这份装机的登录项服务真有问题；如果是前者，命令行把正常的“没开”报成了错误，agent 读回会失败。（11-28 已改：按前者处理，命令行和界面一样把 notFound 当“没开”，`login status` 退出 0，`login on` 照常登记；只有 unknown 才算读不到。）
 - 本人现在没开界面（gui_running=false，11-24 装机前后都没开），没查到是有意靠手动打开，还是忘了开。
 - 引擎能不能在保留提示已生效时直接写成静默、只重签一次（`~/Apps/vendor/WeChatTweak/config.json` 各版本的 expected 列表）没查。
 - 11-11 的交接（`handoffs/second-wechat-20261111.md:27`）说本机有 9 月手工做的 WeChat2（4.1.13，一直在用）；今天 `unrevoke second status --json` 为 exists=false，没查是谁、什么时候移走的。
