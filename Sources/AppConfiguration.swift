@@ -31,15 +31,27 @@ final class AppConfiguration: NSObject {
     private let files: [AppConfigurationFile]
     private let defaults: UserDefaults
     /// appUpdateOptions lives where AppUpdatePreferences keeps it: in an isolated run (APP_LIFECYCLE_SUPPORT_DIR) that is the
-    /// run's derived domain, so `update options` and `config export/import` read and write the same place (mackit 2026-11-08).
+    /// run's own file, so `update options` and `config export/import` read and write the same place (mackit 2026-11-08), and
+    /// through AppUpdatePreferences.value/set, which see every write at once (a suite object named by that path does not).
     /// Store editions compile this file without AppLifecycle.swift (no updater, so no appUpdateOptions): plain defaults.
-    private func store(_ key: String) -> UserDefaults {
+    private func isolatedUpdateKey(_ key: String) -> Bool {
         #if APP_STORE
-        return defaults
+        return false
         #else
-        guard key == "appUpdateOptions", AppUpdatePreferences.isolatedDomain() != nil else { return defaults }
-        return AppUpdatePreferences.defaults(Bundle.main.bundleIdentifier ?? "")
+        return key == "appUpdateOptions" && AppUpdatePreferences.isolatedDomain() != nil
         #endif
+    }
+    private func read(_ key: String) -> Any? {
+        #if !APP_STORE
+        if isolatedUpdateKey(key) { return AppUpdatePreferences.value(key, Bundle.main.bundleIdentifier ?? "") }
+        #endif
+        return defaults.object(forKey: key)
+    }
+    private func write(_ value: Any?, _ key: String) {
+        #if !APP_STORE
+        if isolatedUpdateKey(key) { AppUpdatePreferences.set(value, key, Bundle.main.bundleIdentifier ?? ""); return }
+        #endif
+        if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
     }
     private let worker = DispatchQueue(label: "cyou.tianli.configuration", qos: .utility)
     private var observers: [NSObjectProtocol] = []
@@ -240,7 +252,7 @@ final class AppConfiguration: NSObject {
         _ = defaults.synchronize()
         var values: [String: Any] = [:]
         for key in defaultsKeys {
-            if let value = store(key).object(forKey: key) { values["defaults." + key] = try Self.pack(value) }
+            if let value = read(key) { values["defaults." + key] = try Self.pack(value) }
         }
         for (index, file) in files.enumerated() {
             guard FileManager.default.fileExists(atPath: file.url.path) else { continue }
@@ -316,8 +328,8 @@ final class AppConfiguration: NSObject {
             }
             throw error
         }
-        for key in defaultsKeys { if let value = prefs[key] { store(key).set(value, forKey: key) } else { store(key).removeObject(forKey: key) } }
-        _ = defaults.synchronize(); _ = store("appUpdateOptions").synchronize()
+        for key in defaultsKeys { write(prefs[key], key) }
+        _ = defaults.synchronize()
         DispatchQueue.main.async { [weak self] in self?.onChange?() }
     }
 

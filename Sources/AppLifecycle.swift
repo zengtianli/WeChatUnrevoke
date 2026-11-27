@@ -103,13 +103,34 @@ enum AppUpdatePreferences {
         guard let root = environment["APP_LIFECYCLE_SUPPORT_DIR"],!root.isEmpty else { return nil }
         return URL(fileURLWithPath:root,isDirectory:true).resolvingSymlinksInPath().appendingPathComponent("shared-update").path
     }
+    /// The app's own domain (or the named product's). In an isolated run read and write through `value`/`set`, not through
+    /// this object: a UserDefaults suite named by a file path answers, for the rest of the process, what the file held when
+    /// this process first read it (its own later writes and other processes' included; the file on disk is right).
     static func defaults(_ bundleID:String) -> UserDefaults {
         if let isolated = isolatedDomain() { return UserDefaults(suiteName:isolated) ?? UserDefaults(suiteName:"test.tianli.shared-update") ?? .standard }
         if bundleID == Bundle.main.bundleIdentifier { return .standard }
         return UserDefaults(suiteName:bundleID.isEmpty ? "test.tianli.shared-update" : bundleID) ?? .standard
     }
+    /// One key of the update preferences, as stored now. An isolated run reads its file through CFPreferences (current user,
+    /// any host), as LifecycleLanguage does: that read sees this process's own writes and other processes' at once. Through
+    /// `UserDefaults(suiteName: <path>)` a save's own answer was the value from before it (Atrium, WeChatUnrevoke 2026-11-27).
+    static func value(_ key:String,_ bundleID:String) -> Any? {
+        guard let isolated = isolatedDomain() else { return defaults(bundleID).object(forKey:key) }
+        return CFPreferencesCopyValue(key as CFString,isolated as CFString,kCFPreferencesCurrentUser,kCFPreferencesAnyHost)
+    }
+    /// Stores (nil removes) one key and writes it out; false when the preferences system did not take the write.
+    @discardableResult
+    static func set(_ newValue:Any?,_ key:String,_ bundleID:String) -> Bool {
+        guard let isolated = isolatedDomain() else {
+            let store = defaults(bundleID)
+            if let newValue { store.set(newValue,forKey:key) } else { store.removeObject(forKey:key) }
+            return store.synchronize()
+        }
+        CFPreferencesSetValue(key as CFString,newValue.map{$0 as AnyObject as CFPropertyList},isolated as CFString,kCFPreferencesCurrentUser,kCFPreferencesAnyHost)
+        return CFPreferencesSynchronize(isolated as CFString,kCFPreferencesCurrentUser,kCFPreferencesAnyHost)
+    }
     static func options(_ bundleID:String) -> AppUpdateOptions {
-        guard let value = defaults(bundleID).dictionary(forKey:"appUpdateOptions"),
+        guard let value = value("appUpdateOptions",bundleID) as? [String:Any],
               let data = try? JSONSerialization.data(withJSONObject:value),let result = try? JSONDecoder().decode(AppUpdateOptions.self,from:data) else { return AppUpdateOptions() }
         guard (try? validate(result)) != nil else { return AppUpdateOptions() };return result
     }
@@ -121,9 +142,8 @@ enum AppUpdatePreferences {
         try validate(options)
         let data = try JSONEncoder().encode(options)
         let value = try JSONSerialization.jsonObject(with:data)
-        let store = defaults(bundleID)
-        if self.options(bundleID).channel != options.channel { store.removeObject(forKey:"appUpdateState") }
-        store.set(value,forKey:"appUpdateOptions");store.synchronize()
+        if self.options(bundleID).channel != options.channel { set(nil,"appUpdateState",bundleID) }
+        guard set(value,"appUpdateOptions",bundleID) else { throw AppUpdateError("更新选项没有存上") }
         #if os(macOS)
         DistributedNotificationCenter.default().postNotificationName(Notification.Name("cyou.tianli.update-options." + bundleID),object:nil,userInfo:nil,deliverImmediately:true)
         #endif
@@ -142,23 +162,23 @@ enum AppUpdatePreferences {
     }
     static func record(_ bundleID:String,_ result:Result<AppRelease,Error>,source:AppUpdateSource) {
         guard describe(self.source(source,bundleID)) == describe(source) else { return }
-        let store = defaults(bundleID);var state = store.dictionary(forKey:"appUpdateState") ?? [:]
+        var state = value("appUpdateState",bundleID) as? [String:Any] ?? [:]
         state["last_attempt_at"] = Date().timeIntervalSince1970
         switch result {
         case .success(let release):state["last_success_at"] = Date().timeIntervalSince1970;state["last_error"] = "";state["latest_version"] = release.version;state["latest_build"] = release.build
         case .failure(let error):state["last_error"] = error.localizedDescription
         }
-        store.set(state,forKey:"appUpdateState");store.synchronize()
+        set(state,"appUpdateState",bundleID)
     }
     static func status(_ bundleID:String,source:AppUpdateSource) -> [String:Any] {
         let options = options(bundleID)
         let data = (try? JSONEncoder().encode(options)) ?? Data("{}".utf8)
-        return ["options":(try? JSONSerialization.jsonObject(with:data)) ?? [:],"history":defaults(bundleID).dictionary(forKey:"appUpdateState") ?? [:],"source":describe(self.source(source,bundleID))]
+        return ["options":(try? JSONSerialization.jsonObject(with:data)) ?? [:],"history":value("appUpdateState",bundleID) as? [String:Any] ?? [:],"source":describe(self.source(source,bundleID))]
     }
     static func due(_ bundleID:String,at:Date = Date()) -> Bool {
         let settings = options(bundleID)
         guard settings.automaticCheck,(settings.remindAfter ?? 0) <= at.timeIntervalSince1970 else { return false }
-        let last = defaults(bundleID).dictionary(forKey:"appUpdateState")?["last_attempt_at"] as? Double ?? 0
+        let last = (value("appUpdateState",bundleID) as? [String:Any])?["last_attempt_at"] as? Double ?? 0
         return at.timeIntervalSince1970 - last >= Double(settings.intervalHours) * 3600
     }
 }
@@ -462,6 +482,7 @@ enum LifecycleText {
         "UserDefaults 配置不能是 null": "A UserDefaults setting cannot be null",
         // AppLifecycle update checks
         "检查间隔应为 1–720 小时": "The check interval must be 1–720 hours",
+        "更新选项没有存上": "The update options were not saved",
         "无效的更新渠道": "Invalid update channel",
         "无效的更新渠道。": "Invalid update channel.",
         "HTTPS 发行源": "HTTPS release source",
