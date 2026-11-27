@@ -90,10 +90,34 @@ struct LoginCommandTests {
         let denied = item(refused)
         denied.set(true)
         expect(!denied.isOn && denied.failure == "refused" && refused.reads >= 2, "a refused registration falls back to the real state and says why")
+        denied.refresh()
+        expect(denied.failure == "refused", "a re-read that still shows it off keeps the reason")
+        refused.state = .enabled            // allowed some other way (System Settings, the command line)
+        announced = 0
+        denied.refresh()
+        expect(denied.isOn && denied.failure == nil && announced == 1, "a re-read that shows it on clears the old reason")
+        refused.state = .notRegistered
+        denied.refresh()
         refused.registrationError = nil
         refused.registrationResult = .enabled
         denied.set(true)
         expect(denied.isOn && denied.failure == nil, "the next successful change clears the failure")
+        // Same rule for a failed "off": the reason stays while it is still on, and goes once it reads off.
+        let stuck = Fixture(.enabled)
+        stuck.removalResult = .enabled
+        stuck.removalError = NSError(domain: "LoginFixture", code: 45, userInfo: [NSLocalizedDescriptionKey: "kept"])
+        let sticky = item(stuck)
+        sticky.set(false)
+        sticky.refresh()
+        expect(sticky.isOn && sticky.failure == "kept", "a failed off keeps its reason while still on")
+        stuck.state = .notRegistered
+        sticky.refresh()
+        expect(!sticky.isOn && sticky.failure == nil, "a failed off clears once it reads off")
+        let partial = Fixture(.notRegistered)
+        partial.registrationError = NSError(domain: "LoginFixture", code: 46, userInfo: [NSLocalizedDescriptionKey: "late"])
+        let partly = item(partial)          // the call threw, but the system did register it
+        partly.set(true)
+        expect(partly.isOn && partly.failure == nil, "an error whose read-back already shows on is not shown")
         let detached = LoginItem.detached
         detached.set(true)
         expect(!detached.isOn && detached.failure == nil, "the detached item never claims to be on")
@@ -149,12 +173,37 @@ struct LoginCommandTests {
                "registration returning success still checks pending approval")
         expect(invoke(pending, ["--login", "off", "--json", "--yes"]).0 == 0 && pending.removals == 1,
                "off withdraws a pending registration")
-        for state in [AppCommandMode.LoginStatus.notFound, .unknown] {
-            let f = Fixture(state)
-            let result = invoke(f, ["--login", "on", "--json", "--yes"])
-            expect(result.0 == 1 && result.1["error"] as? String == "service_unavailable"
-                   && f.registrations == 0, "unavailable service fails closed")
-        }
+        let unknown = Fixture(.unknown)
+        let unknownResult = invoke(unknown, ["--login", "on", "--json", "--yes"])
+        expect(unknownResult.0 == 1 && unknownResult.1["error"] as? String == "service_unavailable"
+               && unknown.registrations == 0, "unavailable service fails closed")
+        // macOS answers notFound for an app that was never registered: "off", like the switches show it.
+        let never = Fixture(.notFound)
+        let neverStatus = invoke(never, ["--login", "status", "--json"])
+        expect(neverStatus.0 == 0 && neverStatus.1["status"] as? String == "notFound"
+               && neverStatus.1["enabled"] as? Bool == false && neverStatus.1["error"] == nil
+               && (neverStatus.1["message"] as? String ?? "").isEmpty == false, "never registered reads as off, exit 0")
+        var neverText = ""
+        expect(AppCommandMode.run(arguments: ["--login", "status"], service: never.service, output: { neverText = $0 }) == 0
+               && (neverText.contains("没开") || neverText.contains("is off")), "plain status says it is off")
+        let neverOff = invoke(never, ["--login", "off", "--json", "--yes"])
+        expect(neverOff.0 == 0 && neverOff.1["changed"] as? Bool == false && never.removals == 0,
+               "off on a never-registered app is already off")
+        let neverPreview = invoke(never, ["--login", "on", "--json", "--dry-run", "--yes"])
+        expect(neverPreview.0 == 0 && neverPreview.1["would_change"] as? Bool == true && never.registrations == 0,
+               "on previews a registration for a never-registered app")
+        let neverOn = invoke(never, ["--login", "on", "--json", "--yes"])
+        expect(neverOn.0 == 0 && neverOn.1["changed"] as? Bool == true && never.registrations == 1
+               && never.state == .enabled, "on registers a never-registered app, like the switch does")
+        let gone = Fixture(.enabled)
+        gone.removalResult = .notFound   // some systems read notFound right after unregistering
+        let goneResult = invoke(gone, ["--login", "off", "--json", "--yes"])
+        expect(goneResult.0 == 0 && goneResult.1["changed"] as? Bool == true && gone.removals == 1,
+               "off that reads back notFound is off")
+        let stillMissing = Fixture(.notFound)
+        stillMissing.registrationResult = .notFound
+        expect(invoke(stillMissing, ["--login", "on", "--json", "--yes"]).1["error"] as? String == "state_mismatch",
+               "a registration that still reads notFound does not claim enabled")
         let failure = Fixture(.notRegistered)
         failure.registrationError = NSError(domain: "LoginFixture", code: 42)
         let failed = invoke(failure, ["--login", "on", "--json", "--yes"])

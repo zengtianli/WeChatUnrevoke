@@ -54,6 +54,9 @@ final class ProductSettings: NSObject {
         openLoginItems.controlSize = .small; openLoginItems.bezelStyle = .rounded
         // The main window (or `unrevoke login`) changed it: this switch follows.
         NotificationCenter.default.addObserver(self, selector: #selector(loginChanged), name: LoginItem.changed, object: login)
+        // Back from System Settings with only this window open: show what the system says now.
+        NotificationCenter.default.addObserver(self, selector: #selector(appBecameActive),
+                                               name: NSApplication.didBecomeActiveNotification, object: nil)
         refresh()
     }
 
@@ -94,6 +97,7 @@ final class ProductSettings: NSObject {
     }
 
     @objc func loginChanged() { refreshLogin() }
+    @objc func appBecameActive() { login.refresh(); refreshLogin() }
     @objc func openLoginItemsSettings() { login.openLoginItemsSettings() }
 
     @objc func changed(_ sender: NSControl) {
@@ -217,6 +221,12 @@ enum ProductBasicsSelfTest {
                 && settings.loginStatus.stringValue == L.guard_loginNeedsApproval && !settings.loginStatus.isHidden
             act(settings.openLoginItems)
             checks["settings.login_open_login_items_button"] = loginFixture.settingsOpened == 1
+            // Only Settings is open (no main window here): the user allows it in System Settings
+            // and switches back. The note goes away on its own.
+            loginFixture.state = .enabled
+            NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: app)
+            checks["settings.login_rereads_when_app_becomes_active"] = settings.launchAtLogin.state == .on
+                && settings.openLoginItems.isHidden && settings.loginStatus.isHidden && loginFixture.registrations == 1
             login.set(false)                        // what the main window's switch does
             let followedOff = settings.launchAtLogin.state == .off && settings.openLoginItems.isHidden
             loginFixture.grant = .enabled
@@ -229,8 +239,14 @@ enum ProductBasicsSelfTest {
             settings.launchAtLogin.state = .on; act(settings.launchAtLogin)
             checks["settings.login_switch_falls_back_when_refused"] = settings.launchAtLogin.state == .off
                 && settings.loginStatus.stringValue.contains("fixture refusal") && !login.isOn
+            // Turned on elsewhere afterwards: once the system reads back on, the old reason is gone.
+            loginFixture.refusal = nil; loginFixture.state = .enabled
+            NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: app)
+            checks["settings.login_failure_clears_once_the_system_reads_on"] = settings.launchAtLogin.state == .on
+                && settings.loginStatus.isHidden && login.failure == nil
+            loginFixture.state = .notRegistered; login.refresh()
             // Leave the row in its fullest state for the offscreen renders below.
-            loginFixture.refusal = nil; loginFixture.grant = .requiresApproval
+            loginFixture.grant = .requiresApproval
             settings.launchAtLogin.state = .on; act(settings.launchAtLogin)
             settings.shortcutChoice.selectItem(at: 1); act(settings.shortcutChoice)
             var refreshes = 0

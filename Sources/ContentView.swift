@@ -558,6 +558,32 @@ enum NativeUISelfTest {
         checks["held_return_presses_nothing"] = model.pressPrimary(keyRepeat: true) == nil
         try await Task.sleep(for: .milliseconds(150))
         checks["held_return_presses_nothing"] = checks["held_return_presses_nothing"] == true && confirms.count == 1
+        // ...and the repeats that keep coming once "WeChat is running" is up never press its
+        // default button. The real dialog and its key filter; `present` stands in for runModal
+        // (no window is shown) and dispatches the held keys the way the modal loop does.
+        func key(repeating: Bool, code: UInt16 = 36, characters: String = "\r") -> NSEvent? {
+            NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: 0, context: nil,
+                characters: characters, charactersIgnoringModifiers: characters, isARepeat: repeating, keyCode: code)
+        }
+        let dialog = ConfirmDialog.make(title: L.flow_wechatRunning, body: L.flow_wechatRunningBody, ok: L.btn_quitWeChatAndGo)
+        let droppedBefore = ConfirmDialog.dropped
+        var guardedWhileUp = false, droppedWhileUp = 0
+        let confirmed = ConfirmDialog.ask(dialog) { _ in
+            guardedWhileUp = ConfirmDialog.guarding
+            // Held Return, held keypad Enter.
+            for event in [key(repeating: true), key(repeating: true, code: 76, characters: "\u{3}")].compactMap({ $0 }) {
+                NSApp.sendEvent(event)
+            }
+            droppedWhileUp = ConfirmDialog.dropped - droppedBefore
+            return .alertSecondButtonReturn
+        }
+        checks["held_return_never_confirms_the_dialog"] = guardedWhileUp && droppedWhileUp == 2 && !confirmed
+            && !ConfirmDialog.guarding && dialog.buttons.first?.title == L.btn_quitWeChatAndGo
+            && dialog.buttons.first?.keyEquivalent == "\r"
+        // A fresh press still reaches the dialog (its default button stays Return).
+        checks["fresh_return_still_reaches_the_dialog"] = key(repeating: false).map(ConfirmDialog.admits) == true
+            && key(repeating: true).map(ConfirmDialog.admits) == false
 
         try await show("partialRunning")
         let handledRepair = pressReturn(in: window)
@@ -624,7 +650,13 @@ enum NativeUISelfTest {
         login.set(true)
         checks["login_switch_falls_back_when_refused"] = !login.isOn && login.failure == "fixture refusal"
             && loginFixture.registrations == 2
+        // Turned on in System Settings afterwards: back in the app, the old reason goes away.
         loginFixture.refusal = nil
+        loginFixture.state = .enabled
+        NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+        try await settle { login.failure == nil }
+        checks["login_failure_clears_once_the_system_reads_on"] = login.isOn && login.failure == nil
+            && loginFixture.registrations == 2
         login.set(false)
         checks["login_never_touched_the_real_login_item"] = loginFixture.settingsOpened == 0
         checks["no_visible_or_key_windows_after_keys"] = !window.isVisible && !window.isKeyWindow

@@ -77,7 +77,9 @@ enum AppCommandMode {
                     "The login item is registered but still requires your approval in System Settings."),
                     error: "requires_approval")
             }
-            if status == .notFound || status == .unknown {
+            // `.notFound` is what macOS reports for an app that was never registered: that is
+            // "off", the same as the switches in the window show it. Only an unknown answer fails.
+            if status == .unknown {
                 return finish(1, text("无法确认本应用的登录项状态，请从完整的 App 包运行命令。",
                     "The app's login-item state is unavailable. Run this command from the complete app bundle."),
                     error: "service_unavailable")
@@ -96,12 +98,19 @@ enum AppCommandMode {
         result["action"] = action
         let before = service.status()
         observe(before)
-        let desired: LoginStatus = action == "on" ? .enabled : .notRegistered
-        let changeNeeded = action != "status" && before != desired
+        // "Off" is either removed (notRegistered) or never registered (notFound).
+        func matches(_ status: LoginStatus) -> Bool {
+            action == "on" ? status == .enabled : status == .notRegistered || status == .notFound
+        }
+        let changeNeeded = action != "status" && !matches(before)
         result["would_change"] = changeNeeded
 
         if action == "status" {
             if let code = unavailable(before) { return code }
+            if before == .notFound {
+                return finish(0, text("开机自动运行没开（系统里还没有登记过本应用）。",
+                    "Launch at login is off (this app has never been registered with the system)."))
+            }
             return finish(0, before == .enabled
                 ? text("开机自动运行已开启。", "Launch at login is enabled.")
                 : text("开机自动运行已关闭。", "Launch at login is disabled."))
@@ -120,7 +129,7 @@ enum AppCommandMode {
         }
         // Disabling can withdraw a pending registration. Enabling a registration
         // that awaits approval cannot substitute for the user's Settings choice.
-        if before == .notFound || before == .unknown || (action == "on" && before == .requiresApproval) {
+        if before == .unknown || (action == "on" && before == .requiresApproval) {
             return unavailable(before)
         }
         if !changeNeeded {
@@ -146,7 +155,7 @@ enum AppCommandMode {
         observe(after)
         result["changed"] = after != before
         if let code = unavailable(after) { return code }
-        guard after == desired else {
+        guard matches(after) else {
             return finish(1, text("操作已返回，但登录项尚未达到请求状态；请重新查询。",
                 "The operation returned, but the login item does not yet match the request. Check its status again."),
                 error: "state_mismatch")
@@ -172,8 +181,11 @@ final class LoginItem: ObservableObject {
     private static let externalChange = Notification.Name("io.github.zengtianli.unrevoke.loginItemChanged")
 
     @Published private(set) var status: AppCommandMode.LoginStatus
-    /// Why the last change did not go through (the system's own words); nil once a change succeeds.
+    /// Why the last change did not go through (the system's own words); nil once a change
+    /// succeeds, or once a read-back shows the switch where that change wanted it.
     @Published private(set) var failure: String?
+    /// What the failed change asked for (on or off), so a later read can tell it is settled.
+    private var failedWish: Bool?
     private let service: AppCommandMode.LoginService
     private let openSettings: () -> Void
     private var following: NSObjectProtocol?
@@ -193,14 +205,18 @@ final class LoginItem: ObservableObject {
     /// Read the system state again (the app became active, a window appeared, a command changed it).
     func refresh() {
         let now = service.status()
-        guard now != status else { return }
-        status = now
+        let moved = now != status
+        if moved { status = now }
+        // e.g. refused here, then allowed in System Settings: the old reason no longer applies.
+        let settled = clearSettledFailure()
+        guard moved || settled else { return }
         NotificationCenter.default.post(name: LoginItem.changed, object: self)
     }
 
     /// The one write path for both switches. Whatever the call returns, the state is read back.
     func set(_ on: Bool) {
         failure = nil
+        failedWish = nil
         let before = service.status()
         let registered = before == .enabled || before == .requiresApproval
         do {
@@ -209,10 +225,20 @@ final class LoginItem: ObservableObject {
             if !on, registered { try service.unregister() }
         } catch {
             failure = error.localizedDescription
+            failedWish = on
         }
         // Assign even when unchanged: a switch that was flipped must fall back to the real state.
         status = service.status()
+        _ = clearSettledFailure()
         NotificationCenter.default.post(name: LoginItem.changed, object: self)
+    }
+
+    /// A failure stays only while the system's state is still not what that change asked for.
+    private func clearSettledFailure() -> Bool {
+        guard failure != nil, let wish = failedWish, isOn == wish else { return false }
+        failure = nil
+        failedWish = nil
+        return true
     }
 
     func openLoginItemsSettings() { openSettings() }

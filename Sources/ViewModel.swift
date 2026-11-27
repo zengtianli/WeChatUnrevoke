@@ -544,12 +544,7 @@ final class AppModel: ObservableObject {
 
     private func confirm(title: String, body: String, ok: String) -> Bool {
         if let confirmAction { return confirmAction(title, body, ok) }
-        let alert = NSAlert()
-        alert.messageText = title
-        alert.informativeText = body
-        alert.addButton(withTitle: ok)
-        alert.addButton(withTitle: L.btn_cancel)
-        return alert.runModal() == .alertFirstButtonReturn
+        return ConfirmDialog.ask(ConfirmDialog.make(title: title, body: body, ok: ok))
     }
 
     private func requestNotificationPermission() async {
@@ -562,5 +557,47 @@ final class AppModel: ObservableObject {
         content.body = body
         let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
         UNUserNotificationCenter.current().add(request)
+    }
+}
+
+/// The "are you sure?" dialogs (quit WeChat and continue, restore, the second WeChat).
+/// Return on the main window can open one; if Return is still held down, the system keeps
+/// repeating it and those repeats would land on the dialog's default button. While a dialog
+/// is up, every repeated key-down is dropped: its buttons only take a fresh press.
+@MainActor
+enum ConfirmDialog {
+    static func make(title: String, body: String, ok: String) -> NSAlert {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = body
+        alert.addButton(withTitle: ok)
+        alert.addButton(withTitle: L.btn_cancel)
+        return alert
+    }
+
+    /// What reaches the dialog: a held-down key's repeats never do.
+    nonisolated static func admits(_ event: NSEvent) -> Bool {
+        !(event.type == .keyDown && event.isARepeat)
+    }
+
+    /// Whether the repeat filter is in place (only while a dialog is up).
+    private(set) static var guarding = false
+    /// Repeated key-downs dropped while a dialog was up (read by the self-test).
+    private(set) static var dropped = 0
+
+    /// `present` is `runModal` in the app; the self-test passes its own and never shows a window.
+    static func ask(_ alert: NSAlert,
+                    present: @MainActor (NSAlert) -> NSApplication.ModalResponse = { $0.runModal() }) -> Bool {
+        let monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            if admits(event) { return event }
+            MainActor.assumeIsolated { dropped += 1 }
+            return nil
+        }
+        guarding = monitor != nil
+        defer {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            guarding = false
+        }
+        return present(alert) == .alertFirstButtonReturn
     }
 }

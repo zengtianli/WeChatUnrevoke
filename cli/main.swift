@@ -1194,6 +1194,7 @@ let loginHelp = """
 unrevoke login — 与界面同一个开机登录项
 用法：unrevoke login [status|on|off] [--json] [--dry-run] [--yes]
 status 只读；on/off 要 --yes，由同包主程序登记并回读。
+系统里从没登记过（status 为 notFound）和界面一样算没开，on 照常登记。
 --dry-run 不登记。系统要求批准时只报告，不打开设置或弹窗。
 """
 
