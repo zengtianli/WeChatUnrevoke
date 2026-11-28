@@ -126,6 +126,10 @@ enum AppUpdatePreferences {
             if let newValue { store.set(newValue,forKey:key) } else { store.removeObject(forKey:key) }
             return store.synchronize()
         }
+        // Removing a key that is not there changes nothing: write nothing. Synchronizing anyway creates shared-update.plist,
+        // so an app's settings reconcile (AppConfiguration removing an absent appUpdateOptions) left a file behind on a mere
+        // `config status` (Sift lifecycle self-test status_writes_nothing, 2026-11-28).
+        if newValue == nil, value(key,bundleID) == nil { return true }
         CFPreferencesSetValue(key as CFString,newValue.map{$0 as AnyObject as CFPropertyList},isolated as CFString,kCFPreferencesCurrentUser,kCFPreferencesAnyHost)
         return CFPreferencesSynchronize(isolated as CFString,kCFPreferencesCurrentUser,kCFPreferencesAnyHost)
     }
