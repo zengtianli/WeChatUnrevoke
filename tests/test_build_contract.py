@@ -124,7 +124,11 @@ class SiteResourceContractTests(unittest.TestCase):
         for metric in ("download", "installed", "memory", "cpu", "speed"):
             self.assertEqual(html.count(f"data-perf-metric='{metric}'"), 1)
         plain = self.site.perf_block.standalone_section(
-            self.root / "perf/lightweight.json", self.site.release_version(data["version"]), '#50723c')
+            self.root / "perf/lightweight.json", self.site.release_version(data["version"]), '#50723c',
+            current_version="99.0.0")
+        # The shared renderer names the measured build on size cards and marks runtime cards (L4).
+        self.assertIn(f"v{self.site.release_version(data['version'])} 时的安装包", plain)
+        self.assertIn("（旧版实测）", plain)
         self.assertEqual(html.replace(
             "<p class='fine' data-measurement-scope='historical'>" + notice + "</p>", ""), plain)
         self.assertIn(f"历史实测：以下是 v{data['version']} 的测量记录（{data['measured_at']}）", notice)

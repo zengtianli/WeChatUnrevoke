@@ -190,7 +190,8 @@ def lightweight_section(version, download_bytes, installed_bytes, release_build=
               f"（{download_bytes:,} 字节），包内展开文件合计 "
               f"<span data-release-metric='unpacked-file-size'>{expanded_mb} MB</span>"
               f"（{installed_bytes:,} 字节，不含文件系统分配开销）。")
-    section = perf_block.standalone_section(source, release_version(recorded["version"]), '#50723c')
+    section = perf_block.standalone_section(source, release_version(recorded["version"]), '#50723c',
+                                             current_version=release_version(version))
     if "<div class='perf-grid'>" not in section:
         raise SystemExit("Shared resource block changed shape; the historical notice has no place to go")
     return section.replace("<div class='perf-grid'>",

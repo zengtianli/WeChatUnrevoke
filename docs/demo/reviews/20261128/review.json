@@ -1,0 +1,48 @@
+{
+ "checked_at": "2026-11-28T05:45:00-08:00",
+ "version": "1.0.18",
+ "release_build": "164",
+ "tool": "python3 scripts/render-current-guide.py --snapshots-only --out build/media-review-20261128",
+ "unchanged": false,
+ "source_scope": "Working tree at a84f712b9831374f95481ae702f39247de9ea674, ahead of the 1.0.18 release commit 4e5bf1250c46 (Return presses the blue primary button; launch-at-login reads the system login item, with an approval note and a copy in Settings; shared lifecycle/settings copies). The public 1.0.18 (164) does not contain these local changes.",
+ "ui_source_sha256": "e6908e4a88c2281584eaabd814fe0bd8d3553554b16a6abf3a6d9df0785bc81d",
+ "scope": "Rendered the three depicted states from the current production ContentView offscreen and compared them with the recorded zh frames by eye. Status card, title, subtitle, primary/secondary action placement, anti-recall style picker, details row, auto-reapply and launch-at-login toggles and footer buttons are in the same places with the same meaning (compared across languages, see below). Differences: the Second WeChat section (already not covered since 1.0.17) is present, so the toggles sit lower; this offscreen run rendered English text although the script passes -AppleLanguages zh-Hans, so pixel deltas below are dominated by language and layout shift and are not a pixel-equality claim. Return-key default action and login-item readback are behaviors, not visible in the three frames. The historical media stays a reference, not a new recording.",
+ "comparisons": [
+  {
+   "name": "current-unprotected.png",
+   "recorded_sha256": "16bd182315b3f60f8e52979853e02fb01c21e05dd5e9951b671a520fc2de7287",
+   "rendered_sha256": "60c81487d03d348dd92987f71d36359ca5d8f31e201d902727a54ad45d8efb24",
+   "shape": [
+    640,
+    620,
+    4
+   ],
+   "changed_pixels": 46466,
+   "pixels_delta_over_10": 39252
+  },
+  {
+   "name": "current-protected.png",
+   "recorded_sha256": "c0e181bf20699ba3c3a98f18a4ff3e83bfe2a6fe93a6f1bbca83c7f54b1e8e42",
+   "rendered_sha256": "15a15b04174bed68f1f3cc340c368658f1ba60b8ff7ae7b69d62703b6695d30e",
+   "shape": [
+    640,
+    620,
+    4
+   ],
+   "changed_pixels": 136727,
+   "pixels_delta_over_10": 58223
+  },
+  {
+   "name": "current-antiRevokeOnly.png",
+   "recorded_sha256": "425c3168c8e81cafaa91600ca31e507ec4e6f8ef9bdac4f4c71f314596359260",
+   "rendered_sha256": "9bbc2fc2f1bf20f6fae53b51652900b516ea273dd24e7d73a71eea745231d028",
+   "shape": [
+    640,
+    620,
+    4
+   ],
+   "changed_pixels": 131534,
+   "pixels_delta_over_10": 43920
+  }
+ ]
+}

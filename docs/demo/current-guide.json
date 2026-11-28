@@ -160,6 +160,8 @@
       "historical_reference": true,
       "summary": "Reuse historical three-state media only as a reference for the existing anti-recall status flow. Version 1.0.18 changes no window: it bundles a patch database with WeChat 4.2.0 builds, embeds an engine whose re-signing falls back (keychain on the search list, then ad-hoc) instead of stopping, and words update-check results and network failures differently. The Second WeChat section added in 1.0.17 is still not in the old screens. This is an explicit historical-media reuse declaration bound to the current source and release artifact, not a new recording, unchanged-UI claim, runtime measurement or validation against real WeChat.",
       "not_covered": [
+        "Launch-at-login switch reading the system login item, its approval note and the copy in Settings",
+        "Return key pressing the blue primary button (local changes after the 1.0.18 release)",
         "Update-check result labels and plain-language network failure messages",
         "Signing fallback to the search list and to ad-hoc when this Mac's identity cannot sign",
         "WeChat 4.2.0 builds in the bundled and refreshed patch database",
@@ -178,21 +180,27 @@
       "build": "164",
       "release_sha256": "bdb8d2cda7ce0e0f296b9bbc8585c7f997cd5e50c2cfdc97cccb07b73366ef91",
       "source_sha256": {
-        "AppCommandMode.swift": "6f5918fa8b7c909c1c2b1e75ffe77279821a8f4c715e637b0207e5714e6a2621",
-        "AppConfiguration.swift": "1f9c895d4edce78c9c46b0e43d5aede16bcdf1fa22b3a4e9bf00717c8e4ddf52",
-        "AppLifecycle.swift": "7c9d378b1440158677379dae31c8e7a1103769f6c9dbb1a0eda9e4a0bf0b03ed",
-        "AppLifecycleCLI.swift": "818f5adc1cf4159a2e0cf846d4c05a6c5fcef4cec34b106dd82cbe38efefd304",
-        "AppLifecycleUI.swift": "ac2428061dd19a6cca6bd687b2570543e4ce6d0b0c641c02c7db85e6e4275581",
-        "AppShortcuts.swift": "2cef914600da3aa89cf4413d594127757e4aaea707cf8e3edc52a08e9312143b",
-        "ContentView.swift": "f2714934fccf3f52966b6aff8879146982328a086a626c1fc9c2ac1773131077",
+        "AppCommandMode.swift": "a9855b2d2e91580a6340f277f4acf80b56305d0e52ee2205e1250f22c491f5c0",
+        "AppConfiguration.swift": "5c33fc5d864e1d1611c88f53f6d99800b993026c26b4a8829c26a9bc2510ed4a",
+        "AppLifecycle.swift": "6ae4b9637ca781d0ae1aeb1b2da4f3706c97d947b60146ca0546e5fe6b46bfd8",
+        "AppLifecycleCLI.swift": "adc3dd39dc8bbb1ac243ca15a5ad99e5c980ae4ad6a6d44ba580a9b307772db5",
+        "AppLifecycleUI.swift": "d0c0e0b017c3a296647c4bf29c753e2ce27dbe33356f07ef3cce93b74fa69c4f",
+        "AppShortcuts.swift": "2eb7faee80055b8364fb77e94c4cdb2e4bef80502279bb6e961026e4f5b832a0",
+        "ContentView.swift": "df4417d77863a6878714bc71c2d9f832c881b2047041fc35f011ce19cb6fc1f6",
         "Engine.swift": "1e7a9179f31e6c6baaed048f4788cfc6c8004792c03adaeb1cf31629fa993701",
         "LaneSignal.swift": "e7e68ac41417ddd06e7049a7bd4e01a92d52305bc999cd6ddd323178c64a2ce8",
-        "Models.swift": "bf5a555940e4a8c69027e85abc45af6125a9d4a04db38b36b81217087676e0bf",
-        "ProductBasics.swift": "06315d0df55a22fe1b3eb32a9505fbd470d811f4a46c8cbcc9d2b3d2979300b9",
+        "Models.swift": "83807b71d61a8b02e8dd05cc584120c14bd4e1a933177357bd041940412f62d3",
+        "ProductBasics.swift": "445a10c6514f532401f71623fe2d56c6ee350801f1071146f4a059a4a65f303e",
         "ProductLifecycle.swift": "f60068691215d4d5b6c5428829e7b50311e6012dc153fb74e779ed3cf482c6fb",
-        "UnrevokeApp.swift": "06a50a6c74589d3d9e48f14df88a0d71019b15784f8be1704ae8b68cd27d4bc6",
-        "ViewModel.swift": "38139d280a6580de6cb1b84bdde95b26eb8506ba6047bf6bef93fa63068ef799",
+        "UnrevokeApp.swift": "53e023c2351d558cd563730df8b5d494d6940632d910ed67b548b353c0145e06",
+        "ViewModel.swift": "4beef5168ce28b5f4ffc05047c0d95cc86e282e1066d3d7279016e3f9ca0a6ae",
         "WriteHistory.swift": "d630bfe96cef9f8d3a0c4959387f8486ac057ba0b5c7bd817baa388091162438"
+      },
+      "source_review": {
+        "checked_at": "2026-11-28T05:45:00-08:00",
+        "evidence": "docs/demo/reviews/20261128/review.json",
+        "evidence_sha256": "2eef3905bb8388f7a6d32b2391bdc13fbb2426184ad1dd6707ef76cdae625235",
+        "note": "Source digest re-bound to the current working tree after offscreen re-review; see evidence for scope."
       }
     }
   },
@@ -206,6 +214,16 @@
       "scope": "Reviewed all three current production ContentView states against the recorded frames. Layout, text, controls and depicted behavior unchanged; minor color-profile/rasterization differences are measured below, not pixel equality. The five display source files match the recording. Settings/shortcut/iCloud/update windows are outside this guide; historical real patch/restore videos retain their original versions. The later product-basics self-test launch-order/diagnostic change affects only the isolated test entry, outside these five unchanged display sources.",
       "evidence": "docs/demo/reviews/20261016/review.json",
       "evidence_sha256": "3ce80d9c179c8d43ac08056ab186c94be2093303bfe54377937511c8554dfd21"
+    },
+    {
+      "checked_at": "2026-11-28T05:45:00-08:00",
+      "version": "1.0.18",
+      "tool": "python3 scripts/render-current-guide.py --snapshots-only --out build/media-review-20261128",
+      "unchanged": false,
+      "ui_source_sha256": "e6908e4a88c2281584eaabd814fe0bd8d3553554b16a6abf3a6d9df0785bc81d",
+      "scope": "Historical three-state media re-reviewed against current sources for the 1.0.18 reuse declaration; layout and wording of depicted elements match, Second WeChat section and post-release behaviors not covered.",
+      "evidence": "docs/demo/reviews/20261128/review.json",
+      "evidence_sha256": "2eef3905bb8388f7a6d32b2391bdc13fbb2426184ad1dd6707ef76cdae625235"
     }
   ]
 }
