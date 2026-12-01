@@ -13,6 +13,26 @@ final class AppLifecycleUI: NSObject {
     /// window is first opened. `willShow` runs each time it opens, so the product can refresh its controls.
     var productGroups: (() -> [NSView])?
     var willShow: (() -> Void)?
+    /// An address field for the release source, on the 软件更新 › 发行来源与检查记录 row, only when the product sets this
+    /// (before the window is first opened). One window says where updates come from in one place (本人 2026-12-01
+    /// 「同一项在一个窗口里只出现一次」): a product that lets the user type an HTTPS manifest address passes it here
+    /// and keeps no 发行源 group of its own. The field reads and writes the product's own preference key, so an address
+    /// saved by an earlier build stays exactly as it was; blank is the product's built-in source (what its
+    /// `updateSource` falls back to), and the channel pop-up beside it keeps working for a private iCloud source.
+    struct FeedAddress {
+        let defaults: UserDefaults
+        let key: String
+        let placeholder: String
+        /// Throws for an address the product does not take: its message is shown on this row, nothing is saved.
+        let validate: (String) throws -> Void
+        /// Runs after an address (or blank) is saved: the product installs its update source again.
+        let changed: () -> Void
+    }
+    var feedAddress: FeedAddress?
+    /// Finds the address field in the window's view tree (self-tests read what the window shows).
+    static let feedAddressID = NSUserInterfaceItemIdentifier("appLifecycle.feedAddress")
+    /// What the address field shows now; nil when the product passed no `feedAddress`.
+    var feedAddressText: String? { feedAddress == nil ? nil : feedField.stringValue }
     private var productName = "App"
     private var configuration: AppConfiguration?
     private var source: AppUpdateSource = .privateCloud(channel: "private")
@@ -42,6 +62,8 @@ final class AppLifecycleUI: NSObject {
     private let intervalPopup = NSPopUpButton()
     private let channelPopup = NSPopUpButton()
     private let updateDetails = AppLifecycleUI.detailLabel()
+    private let feedField = NSTextField()
+    private var feedStored: String?
     private let language = LifecycleLanguageRow()
     private let cancelButton = NSButton(title:LifecycleText.pick("Cancel Download/Verification", "取消下载/验证"),target:nil,action:nil)
     private let notesButton = NSButton(title:LifecycleText.pick("What's New…", "更新内容…"),target:nil,action:nil)
@@ -56,6 +78,8 @@ final class AppLifecycleUI: NSObject {
         instance.productName = name
         instance.configuration = configuration
         instance.source = updateSource
+        // The product installs again when its release source address changed (typed here, a command, an import).
+        if instance.feedAddress != nil { if instance.controller != nil { instance.refreshUpdateOptions() } else { instance.refreshFeedAddress() } }
         instance.automaticDisabled = !startConfiguration || ProcessInfo.processInfo.environment["APP_LIFECYCLE_SUPPORT_DIR"] != nil || NSApp.activationPolicy() == .prohibited
         if startConfiguration { configuration?.start() }
         if instance.observers.isEmpty {
@@ -80,8 +104,10 @@ final class AppLifecycleUI: NSObject {
     // rebuilds the menu. A product never hand-writes that item:
     //   · no settings page of its own → nothing to call; ⌘, opens this shared window (language row first).
     //   · its own settings page → `AppLifecycleUI.useSettings { open it }` once at launch; ⌘, opens that page, and this
-    //     window stays reachable as 配置与更新… (no shortcut). That page puts the language row first
-    //     (`LifecycleLanguageRow.group()` in AppKit, `LifecycleLanguagePicker()` in SwiftUI).
+    //     window stays reachable as 配置与更新… (no shortcut). One window holds one language row (本人 2026-12-01, Sift
+    //     showed two): a page in a window of its own puts the row first (`LifecycleLanguageRow.group()` in AppKit,
+    //     `LifecycleLanguagePicker()` in SwiftUI); a page shown inside this window (`productGroups`, opened with
+    //     `shared.show()`) adds none, because this window's first group already is that row.
     //   · a menu bar panel or status menu → `AppLifecycleUI.statusMenuItems()` (设置… ⌘,, 检查更新…; 配置与更新… too when
     //     the product has its own page), or just `settingsMenuItem()` for a single 设置… button.
     //   · never add `menuItems()` to the app menu by hand: the shared layer then sees its items and does not bind ⌘,.
@@ -334,7 +360,26 @@ final class AppLifecycleUI: NSObject {
            !NSApp.isActive,canInstallUpdate?() ?? true { replacePrepared(prepared);return }
         if AppUpdatePreferences.due(bundleID) { checkForUpdates(present:false) }
     }
+    /// The field shows the saved address. While the user is typing in it, only an address saved meanwhile replaces the text.
+    private func refreshFeedAddress() {
+        guard let feedAddress else { return }
+        let stored = feedAddress.defaults.string(forKey: feedAddress.key) ?? ""
+        if stored != feedStored || feedField.currentEditor() == nil { feedField.stringValue = stored }
+        feedStored = stored
+    }
+    @objc private func changedFeedAddress() {
+        guard let feedAddress else { return }
+        let value = feedField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            try feedAddress.validate(value)
+            feedAddress.defaults.set(value, forKey: feedAddress.key); feedAddress.defaults.synchronize()
+            feedField.stringValue = value; feedStored = value
+            feedAddress.changed()
+            refreshUpdateOptions()
+        } catch { updateDetails.stringValue = LifecycleText.display(error.localizedDescription) }
+    }
     private func refreshUpdateOptions() {
+        refreshFeedAddress()
         let options = AppUpdatePreferences.options(bundleID)
         let currentSource = AppUpdatePreferences.describe(AppUpdatePreferences.source(source,bundleID))
         if let old = effectiveSourceDescription,old != currentSource {
@@ -459,9 +504,24 @@ final class AppLifecycleUI: NSObject {
         }
         let actions = NSStackView(views: [spinner, updateButton, installButton]); actions.spacing = 8
         let extras = NSStackView(views:[notesButton,skipButton,remindButton]);extras.spacing = 6
+        // Where updates come from is said once, on this row; a product's address field (`feedAddress`) sits under it, full width.
+        var sourceRow = Self.row(LifecycleText.pick("Release source and check history", "发行来源与检查记录"),detail:updateDetails,accessory:channelPopup)
+        if let feedAddress {
+            feedField.placeholderString = feedAddress.placeholder;feedField.identifier = Self.feedAddressID
+            feedField.setAccessibilityLabel(LifecycleText.pick("Release source address", "发行源地址"))
+            feedField.cell?.wraps = false;feedField.cell?.isScrollable = true
+            feedField.target = self;feedField.action = #selector(changedFeedAddress)
+            let address = NSView();feedField.translatesAutoresizingMaskIntoConstraints = false;address.addSubview(feedField)
+            (sourceRow as? NSStackView)?.edgeInsets.bottom = 8
+            let block = NSStackView(views:[sourceRow,address]);block.orientation = .vertical;block.alignment = .leading;block.spacing = 0
+            NSLayoutConstraint.activate([sourceRow.widthAnchor.constraint(equalTo:block.widthAnchor),address.widthAnchor.constraint(equalTo:block.widthAnchor),
+                feedField.leadingAnchor.constraint(equalTo:address.leadingAnchor,constant:14),feedField.trailingAnchor.constraint(equalTo:address.trailingAnchor,constant:-14),
+                feedField.topAnchor.constraint(equalTo:address.topAnchor),feedField.bottomAnchor.constraint(equalTo:address.bottomAnchor,constant:-12)])
+            sourceRow = block
+        }
         groups.append(Self.group(LifecycleText.pick("Software Update", "软件更新"), rows: [
             Self.row(LifecycleText.pick("Current version ", "当前版本 ") + "\(currentVersion) (\(currentBuild))", detail: status, accessory: actions),
-            Self.row(LifecycleText.pick("Release source and check history", "发行来源与检查记录"),detail:updateDetails,accessory:channelPopup),
+            sourceRow,
             Self.row(LifecycleText.pick("Check for updates automatically", "自动检查更新"),detail:Self.detailLabel(LifecycleText.pick("Off means no polling; on reads this release source at the chosen interval.", "关闭时不轮询；开启后按所选间隔读取此发行源。")),accessory:checkToggle),
             Self.row(LifecycleText.pick("Check interval", "检查间隔"),accessory:intervalPopup),
             Self.row(LifecycleText.pick("Download new versions automatically", "自动下载新版"),detail:Self.detailLabel(LifecycleText.pick("Only downloads and verifies, never replaces on its own; verified downloads stay on this Mac.", "只下载并验证，不自行替换；已验证的下载留在本机。")),accessory:downloadToggle),
@@ -1296,8 +1356,9 @@ final class MenuBarHotKey: NSObject {
         if keep { register() } else { set(chord) }
     }
 }
-/// The 界面语言 row — the one implementation every settings page uses: the shared window, and a product's own AppKit
-/// settings page via `LifecycleLanguageRow.group()` (put it first). SwiftUI pages use `LifecycleLanguagePicker`.
+/// The 界面语言 row — the one implementation every settings page uses: the shared window, and a product's AppKit
+/// settings page in a window of its own via `LifecycleLanguageRow.group()` (put it first). SwiftUI pages use
+/// `LifecycleLanguagePicker`. A page embedded in the shared window (`productGroups`) does not add one: one window, one row.
 final class LifecycleLanguageRow: NSObject {
     let popup = NSPopUpButton()
     let note = AppLifecycleUI.detailLabel()
@@ -1336,8 +1397,8 @@ final class LifecycleLanguageRow: NSObject {
     @objc private func reopenNow() { LifecycleLanguage.relaunch() }
 }
 
-/// The 界面语言 row for a SwiftUI settings page (put it first, inside the page's own Form/Section):
-/// the same choice, note and Reopen Now as `LifecycleLanguageRow`.
+/// The 界面语言 row for a SwiftUI settings page in a window of its own (put it first, inside the page's own
+/// Form/Section; not in a page embedded in the shared window): the same choice, note and Reopen Now as `LifecycleLanguageRow`.
 @available(macOS 11.0, *)
 struct LifecycleLanguagePicker: SwiftUI.View {
     @SwiftUI.State private var choice = LifecycleLanguage.current
