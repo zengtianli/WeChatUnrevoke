@@ -54,6 +54,8 @@ import Darwin
 
 
 class LifecycleCLITests(unittest.TestCase):
+    domains: list = []   # 本轮每个用例起的测试偏好域，tearDownClass 一次收掉
+
     @classmethod
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory(prefix="unrevoke-lifecycle-")
@@ -79,6 +81,17 @@ class LifecycleCLITests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.temporary.cleanup()
+        # 夹具进程里删掉测试域以后，偏好守护进程过几秒还会往 ~/Library/Preferences 落一个空文件（到 2026-12-01
+        # 攒了 273 个）。按共享收尾的顺序一次收掉本轮用过的域并读回；没收住就判失败，不再悄悄留着。
+        import sys
+        sys.path.insert(0, str(Path(os.environ.get("MACAPP_TOOLS", Path.home() / "Dev/tools/dev/lib/tools/macapp"))))
+        try:
+            import leftovers
+        except ImportError:
+            return  # 公开仓单独检出时没有共享工具：不收尾，也不因此失败
+        result = leftovers.drop_test_domains(cls.domains)
+        if not result["clean"]:
+            raise AssertionError(f"测试偏好域没收干净：{result['left']}")
 
     def setUp(self):
         self.work = self.root / uuid.uuid4().hex
@@ -98,6 +111,7 @@ class LifecycleCLITests(unittest.TestCase):
         self.cloud = self.work / "cloud"
         self.cloud.mkdir()
         self.domain = "test.unrevoke.lifecycle." + uuid.uuid4().hex
+        type(self).domains.append(self.domain)
         self.env = dict(os.environ, UNREVOKE_DEFAULTS_DOMAIN=self.domain,
                         APP_LIFECYCLE_SUPPORT_DIR=str(self.support), APP_LIFECYCLE_CLOUD_DIR=str(self.cloud),
                         APP_LIFECYCLE_NO_RELAUNCH="1", HOME=str(self.home), CFFIXED_USER_HOME=str(self.home))
