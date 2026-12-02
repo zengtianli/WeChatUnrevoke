@@ -93,12 +93,32 @@ struct UnrevokeApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            if LaneSignal.quiet {
+                QuietDoctorScreen()
+            } else {
+                ContentView()
+            }
         }
         .defaultSize(width: 620, height: 720)
         .windowResizability(.contentMinSize)
         .commands {
             CommandGroup(replacing: .newItem) {}
         }
+    }
+}
+
+/// Show the real first screen for a hidden launch, without starting automatic patching.
+private struct QuietDoctorScreen: View {
+    @StateObject private var model = AppModel(readOnly: true)
+
+    var body: some View {
+        ContentView(model: model, automaticallyStart: false, login: .shared)
+            .background(Color(nsColor: .windowBackgroundColor))
+            .task {
+                LaneSignal.applyWindowFrame()
+                LoginItem.shared.refresh()
+                await model.refresh()
+                LaneSignal.ready("doctor")
+            }
     }
 }

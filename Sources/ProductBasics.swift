@@ -43,6 +43,11 @@ final class ProductSettings: NSObject {
             NotificationCenter.default.post(name: .consoleRefresh, object: nil)
         }
         super.init()
+        variant.setAccessibilityLabel(String(localized: "Recall notice"))
+        autoRepatch.setAccessibilityLabel(String(localized: "Reapply after updates"))
+        launchAtLogin.setAccessibilityLabel(L.guard_launchAtLogin)
+        shortcutEnabled.setAccessibilityLabel(String(localized: "Enable refresh shortcut"))
+        shortcutChoice.setAccessibilityLabel(String(localized: "Key binding"))
         variant.addItems(withTitles: [String(localized: "Keep recall notice"), String(localized: "Silent")])
         variant.itemArray[0].representedObject = "keeptip"
         variant.itemArray[1].representedObject = "silent"

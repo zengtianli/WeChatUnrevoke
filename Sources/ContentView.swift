@@ -217,11 +217,12 @@ struct ContentView: View {
                      + L.variant_onlyNote(model.status?.hostArch ?? "?"))
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } else {
-                Picker("", selection: $model.variant) {
+                Picker(L.variant_title, selection: $model.variant) {
                     Text(L.variant_keeptip).tag(PatchVariant.keeptip)
                     Text(L.variant_silent).tag(PatchVariant.silent)
                 }
                 .pickerStyle(.segmented).labelsHidden()
+                .accessibilityIdentifier("protection.variant")
                 Text(model.variant == .keeptip ? L.variant_keeptipNote : L.variant_silentNote)
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
@@ -248,6 +249,7 @@ struct ContentView: View {
         } label: {
             Text(L.btn_details).font(.headline)
         }
+        .accessibilityIdentifier("doctor.details")
     }
 
     private var detailRows: [(String, String)] {
