@@ -1,5 +1,11 @@
 # Chapter 源码与测试交接（2026-10-08）
 
+## 2026-12-02：干净环境验收的被测 App
+
+- `tests/clean_env.py` 读取 `SOP_INSTALLED_APP`，缺省使用 `/Applications/WeChatUnrevoke.app`。共享运行器从所选包的隔离副本解析 CLI 和主程序。单独复验 11 月 18 日的发行同款构建时，构建后运行 `python3 tests/clean_env.py --app "$PWD/build/clean-env/WeChatUnrevoke.app"`。
+- 用共享配置加载器分别读入候选和缺省路径，核对各包的主程序并执行包内 CLI 的 `version --json`。候选回报 1.0.18 (182)，已装回报 1.0.18 (176)，均与各自 Info.plist 一致。本轮验证包选择，未执行微信副本补丁流程。
+- `chapter contract --app unrevoke-mac --json` 在修改前报 1 处，修改后扫描 58 个文件，退出 0、零发现。另按派单执行的 `chapter sop accept --app unrevoke-mac --check contract --json` 返回 `unknown_check`。SOP 离线只读审计里已无 contract 失败项，其他阶段仍有待办。
+
 ## 2026-11-18：在“别人的 Mac”上从装到用走一遍（干净环境）
 
 - 新增 `tests/clean_env.py`（共享 `clean_env.py` 原生模式的配置）。跑法：先 `INSTALL_APP=0 CONFIG=Release UNREVOKE_OUTPUT_APP="$PWD/build/clean-env/WeChatUnrevoke.app" bash build.sh`（发行同款：本仓与引擎仓当前源码现编），再 `python3 tests/clean_env.py`；记录 `build/clean-env/report.json`。不用 `build/candidate`：候选包沿用本机已装引擎（sudo 免密规则按摘要钉着它），别人拿到的包里的引擎是按源码现编的。

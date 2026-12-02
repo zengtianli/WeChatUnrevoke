@@ -4,12 +4,11 @@
 跑法（先构建发行同款的包，再走一遍）：
     cd ~/Apps/unrevoke
     INSTALL_APP=0 CONFIG=Release UNREVOKE_OUTPUT_APP="$PWD/build/clean-env/WeChatUnrevoke.app" bash build.sh
-    python3 tests/clean_env.py [--app 路径] [--keep]
-    （等价：python3 ~/Dev/tools/dev/lib/tools/macapp/clean_env.py tests/clean_env.py）
+    python3 tests/clean_env.py --app "$PWD/build/clean-env/WeChatUnrevoke.app" [--keep]
 记录：build/clean-env/report.json（有一项不对退出码 1）。
 
-为什么不是 build/candidate：候选包沿用本机已装的引擎（sudo 免密规则按摘要钉着它），别人下载的发行包里的引擎是按
-引擎源码现编的。这里走的就是别人拿到的那一份：本仓当前源码 + 引擎仓当前源码（build.sh 不带 UNREVOKE_PREBUILT_ENGINE）。
+省略 --app 时使用 Chapter 指定的 SOP_INSTALLED_APP，未指定时使用 /Applications/WeChatUnrevoke.app。
+上面的手动命令显式选择发行同款构建：本仓当前源码 + 引擎仓当前源码（build.sh 不带 UNREVOKE_PREBUILT_ENGINE）。
 记录里 notes.package 写下被测包的版本、build、引擎摘要和两个仓的提交。
 
 包先拷进临时目录、只跑拷贝；空家目录（HOME 与 CFFIXED_USER_HOME）、系统 PATH、不带本人的环境变量；每步套沙箱：读写本人
@@ -37,6 +36,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import plistlib
 import subprocess
 import sys
@@ -56,7 +56,7 @@ def cli(name, *args, expect=None, exit=0, **extra):
 
 CONFIG = {
     "name": "unrevoke",
-    "app": "build/clean-env/WeChatUnrevoke.app",
+    "app": os.environ.get("SOP_INSTALLED_APP", "/Applications/WeChatUnrevoke.app"),
     "env": {"UNREVOKE_DEFAULTS_DOMAIN": "{test_domain}", "WECHATTWEAK_KEEP_PRIVACY_GRANTS": "1"},
     "protect": [str(REAL_WECHAT), "/Applications/WeChatUnrevoke.app"],
     "commands": [
