@@ -9,6 +9,7 @@ from __future__ import annotations
 import ast
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -16,11 +17,13 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-UNREVOKE = ROOT
-TWEAK = ROOT.parent / "vendor/WeChatTweak"
+# Chapter runs the runtime probe in an isolated checkout. The publication
+# inputs (local policy, release ZIP, site, Git refs) belong to the source repo.
+UNREVOKE = Path(os.environ.get("SOP_SOURCE_REPO") or ROOT).resolve()
+TWEAK = UNREVOKE.parent / "vendor/WeChatTweak"
 PRODUCTS = Path.home() / "Dev/tools/configs/menus/entities/products.yaml"
 PRODUCT_ID = "unrevoke-mac"
-PATTERNS = Path(__file__).with_name("boundary.local.txt")
+PATTERNS = UNREVOKE / "scripts/accept/boundary.local.txt"
 MAX_LISTED = 8
 KEYWORDS = ""
 PATTERN = re.compile(b"(?!)")

@@ -26,9 +26,16 @@ def main():
             "CFBundlePackageType": "APPL",
             "LSUIElement": True,
         }))
-        run(["xcrun", "swiftc", "-parse-as-library",
-             str(ROOT / "Sources/Models.swift"), str(ROOT / "Sources/Engine.swift"),
-             str(ROOT / "tests/PrivacyAcceptance.swift"), "-o", str(executable)], env=env)
+        sys.path.insert(0, str(Path.home() / "Dev/tools/dev/lib/tools/macapp/ios"))
+        from sim_lane import BuildSlot, Busy
+        try:
+            with BuildSlot("unrevoke privacy acceptance", wait=0):
+                run(["xcrun", "swiftc", "-parse-as-library",
+                     str(ROOT / "Sources/Models.swift"), str(ROOT / "Sources/Engine.swift"),
+                     str(ROOT / "tests/PrivacyAcceptance.swift"), "-o", str(executable)], env=env)
+        except Busy as error:
+            print(error, file=sys.stderr)
+            raise SystemExit(75)
         isolated = work / "home"
         isolated.mkdir()
         child_env = dict(env, HOME=str(isolated), CFFIXED_USER_HOME=str(isolated),
