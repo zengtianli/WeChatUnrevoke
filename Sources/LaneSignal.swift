@@ -28,6 +28,10 @@ import AppKit
 ///    窗口全透明、不接鼠标、挪到屏外；调用方再配 `open -g -j`（隐藏启动），窗口从头到尾不上屏。
 ///    `-lane_window` 在静默时改设内容区尺寸；`-lane_snapshot <png>` 在 lane-settled 时由 App 进程内离屏渲染
 ///    （与 Chapter 自测同法：cacheDisplay）按 2 倍写出，不靠屏幕截图。
+/// ⑤ `-lane_ax YES`：只认 Mac，配 `-lane_quiet`。静默窗口默认不进窗口层，辅助功能树里就没有它；打开后每个窗口
+///    放进窗口层一次（orderFrontRegardless：不激活、不抢焦点），仍是全透明、屏外、不接鼠标，本人看不见也点不到，
+///    `ax tree|press|set <pid>` 就能按控件标识读和按（2026-11-30 借鉴 tw93：界面读成文本，不靠截图对像素）。
+///    每个窗口只放一次，测试里关掉的窗口不会被拉回来。sim_lane 的 `run --ax` 传这个开关。
 enum LaneSignal {
     private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "lane",
                                     category: "lane")
@@ -37,6 +41,9 @@ enum LaneSignal {
         guard !announced else { return }
         announced = true
         log.notice("lane-ready \(screen, privacy: .public)")
+        #if os(macOS)
+        exposeForAXIfAsked()
+        #endif
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(1.3))
             log.notice("lane-settled \(screen, privacy: .public)")
@@ -90,6 +97,9 @@ enum LaneSignal {
 
     #if os(macOS)
     static var quiet: Bool { UserDefaults.standard.bool(forKey: "lane_quiet") }
+    static var accessible: Bool { quiet && UserDefaults.standard.bool(forKey: "lane_ax") }
+    @MainActor private static var orderedIn = Set<ObjectIdentifier>()
+    @MainActor private static var axInstalled = false
 
     /// 隐藏启动的窗口 canBecomeMain 为 false（只有上屏的窗口才能成主窗口），按「有标题栏、有内容」找自己的主窗口。
     @MainActor static var laneWindow: NSWindow? {
@@ -113,6 +123,36 @@ enum LaneSignal {
             }
         }
         log.notice("lane-quiet accessory")
+    }
+
+    /// -lane_ax：静默窗口放进窗口层，辅助功能树才看得到（见文件头 ⑤）。挂在 ready() 上，不管 App 自己怎么做静默
+    /// （共享 LaneAppDelegate，或像 Lumen 那样自己把策略设成 prohibited）都生效；之后新开的窗口每轮事件循环补一次。
+    @MainActor static func exposeForAXIfAsked() {
+        guard accessible, !axInstalled else { return }
+        axInstalled = true
+        // prohibited 的进程不能有窗口；accessory 一样不进 Dock、不占菜单栏，但窗口能进窗口层。
+        if NSApp.activationPolicy() == .prohibited { NSApp.setActivationPolicy(.accessory) }
+        exposeWindows()
+        NotificationCenter.default.addObserver(forName: NSApplication.didUpdateNotification, object: nil,
+                                               queue: .main) { _ in MainActor.assumeIsolated { exposeWindows() } }
+    }
+
+    @MainActor private static func exposeWindows() {
+        let fresh = NSApp.windows.filter { $0.styleMask.contains(.titled) && $0.contentView != nil
+            && !orderedIn.contains(ObjectIdentifier($0)) }
+        guard !fresh.isEmpty else { return }
+        // open -j 隐藏启动的 App 处在隐藏状态，隐藏时 orderFront 不进窗口层：先取消隐藏（不激活）。
+        if NSApp.isHidden { NSApp.unhideWithoutActivation() }
+        for window in fresh {
+            orderedIn.insert(ObjectIdentifier(window))
+            window.alphaValue = 0                 // 先透明、挪到屏外、不接鼠标，再放进窗口层：本人看不见也点不到
+            window.ignoresMouseEvents = true
+            window.collectionBehavior.insert([.transient, .ignoresCycle])
+            window.setFrameOrigin(NSPoint(x: -20000, y: -20000))
+            window.orderFrontRegardless()
+            window.setFrameOrigin(NSPoint(x: -20000, y: -20000))   // 放进窗口层时系统会把它摆回屏内，再挪一次
+        }
+        log.notice("lane-ax \(fresh.count) window(s) in, visible \(fresh.filter(\.isVisible).count)")
     }
 
     @MainActor static func writeSnapshotIfAsked() {
