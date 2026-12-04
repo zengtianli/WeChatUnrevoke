@@ -7,7 +7,7 @@ A disposable bundle's doctor-only fixture supplies states; no real WeChat is rea
 """
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
-import argparse, hashlib, json, os, plistlib, shutil, subprocess, sys, uuid
+import argparse, datetime, hashlib, json, os, plistlib, shutil, subprocess, sys, uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / 'accept'))
 from _common import run as common_run, xcode_env
@@ -26,6 +26,9 @@ OUT.mkdir(parents=True, exist_ok=True)
 ENV = xcode_env()
 VERSION = plistlib.loads((ROOT / 'Info.plist').read_bytes())['CFBundleShortVersionString']
 SOURCE_HASHES = {p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in (ROOT/'Sources').glob('*.swift')}
+CATALOG = ROOT / 'Localizable.xcstrings'
+CATALOG_HASH = hashlib.sha256(CATALOG.read_bytes()).hexdigest()
+SOURCE_COMMIT = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
 
 def run(*args, **kwargs):
     try:
@@ -54,6 +57,7 @@ extension Notification.Name {
       do {
         let bundleID = Bundle.main.bundleIdentifier!
         precondition(bundleID.hasPrefix("io.github.zengtianli.unrevoke.offscreen-guide."))
+        precondition(L.btn_protect == "开启防撤回", "The Chinese guide requires the production Chinese string catalog")
         precondition(Engine.weChatPath == ProcessInfo.processInfo.environment["UNREVOKE_GUIDE_TARGET"])
         defer { UserDefaults.standard.removePersistentDomain(forName: bundleID) }
         let model = AppModel(confirmAction: { _, _, _ in false })
@@ -90,7 +94,8 @@ extension Notification.Name {
 APP = WORK / 'Guide.app'
 (APP / 'Contents/MacOS').mkdir(parents=True, exist_ok=True)
 (APP / 'Contents/Resources').mkdir(parents=True, exist_ok=True)
-(APP / 'Contents/Info.plist').write_bytes(plistlib.dumps({'CFBundleIdentifier':f'io.github.zengtianli.unrevoke.offscreen-guide.{uuid.uuid4().hex}','CFBundleExecutable':'Guide','CFBundlePackageType':'APPL','CFBundleShortVersionString':VERSION,'LSUIElement':True}))
+(APP / 'Contents/Info.plist').write_bytes(plistlib.dumps({'CFBundleIdentifier':f'io.github.zengtianli.unrevoke.offscreen-guide.{uuid.uuid4().hex}','CFBundleExecutable':'Guide','CFBundlePackageType':'APPL','CFBundleShortVersionString':VERSION,'CFBundleDevelopmentRegion':'en','CFBundleLocalizations':['en','zh-Hans'],'LSUIElement':True}))
+run('xcrun', 'xcstringstool', 'compile', CATALOG, '--output-directory', APP/'Contents/Resources')
 target = WORK / 'WeChat-fixture.app'
 target.mkdir(exist_ok=True)
 engine = APP / 'Contents/Resources/wechattweak'
@@ -115,14 +120,26 @@ if lane_module.is_file():
         'settings':{'base':{'PRODUCT_BUNDLE_IDENTIFIER':plistlib.loads((project/'Info.plist').read_bytes())['CFBundleIdentifier'],
                             'SWIFT_VERSION':'5.0'}}}}}
     (project/'project.yml').write_text(json.dumps(spec))
-    built = sim_lane.build(project, 'Guide', 'mac', 'Release')
+    try:
+        built = sim_lane.build(project, 'Guide', 'mac', 'Release')
+    except sim_lane.Busy as error:
+        print(error, file=sys.stderr)
+        sys.exit(75)
     (WORK/'sdk-build.json').write_text(json.dumps(built,ensure_ascii=False,indent=2)+'\n')
     shutil.copyfile(Path(built['app_path'])/'Contents/MacOS/Guide', APP/'Contents/MacOS/Guide')
     (APP/'Contents/MacOS/Guide').chmod(0o755)
 else:
     run('xcrun','swiftc','-parse-as-library',ROOT/'Sources/Models.swift',ROOT/'Sources/Engine.swift',ROOT/'Sources/WriteHistory.swift',ROOT/'Sources/ViewModel.swift',ROOT/'Sources/AppCommandMode.swift',ROOT/'Sources/ContentView.swift',WORK/'Capture.swift','-o',APP/'Contents/MacOS/Guide')
 if not options.snapshots_only:
-    run('xcrun','swiftc',ROOT/'scripts/demo-caption.swift','-o',WORK/'caption')
+    if lane_module.is_file():
+        try:
+            with sim_lane.BuildSlot('unrevoke guide captions', wait=0):
+                run('xcrun','swiftc',ROOT/'scripts/demo-caption.swift','-o',WORK/'caption')
+        except sim_lane.Busy as error:
+            print(error, file=sys.stderr)
+            sys.exit(75)
+    else:
+        run('xcrun','swiftc',ROOT/'scripts/demo-caption.swift','-o',WORK/'caption')
 scenes = [
     ('unprotected','01 · 检查当前状态','未打补丁时，主按钮显示「开启防撤回」','虚构状态 · 仅展示当前界面，不执行写入'),
     ('protected','02 · 两项结果分别说明','防撤回与拦截更新均生效时，可重新检查或还原','虚构状态 · 未操作真实微信或消息'),
@@ -165,5 +182,10 @@ sources={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in (ROOT/'Sourc
 assert sources == SOURCE_HASHES, 'Sources changed during rendering; rerun with stable inputs'
 assert plistlib.loads((ROOT/'Info.plist').read_bytes())['CFBundleShortVersionString'] == VERSION, 'Version changed during rendering'
 files={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in OUT.glob('current-*') if p.suffix in ('.png','.mp4','.vtt')}
-(OUT/'current-guide.json').write_text(json.dumps({'version':VERSION,'method':'Current production ContentView rendered offscreen with fictional DoctorStatus fixtures using the model injection seam and automaticallyStart:false. Isolated bundle and doctor-only fixture executable; no real WeChat access, patch/restore, network request, system clipboard, input synthesis or foreground window. Not a performance measurement or real patch demonstration.','source_sha256':sources,'duration_seconds':21,'files':files},ensure_ascii=False,indent=2)+'\n')
+assert hashlib.sha256(CATALOG.read_bytes()).hexdigest() == CATALOG_HASH, 'String catalog changed during rendering'
+record = {'version': VERSION, 'recorded_at': datetime.datetime.now().astimezone().isoformat(timespec='seconds'),
+          'source_commit': SOURCE_COMMIT, 'recording_scope': 'working_tree',
+          'method': 'Current production ContentView and Chinese string catalog rendered offscreen with three fictional doctor states. The fixture allows only a read of its own state.',
+          'source_sha256': sources, 'catalog_sha256': CATALOG_HASH, 'duration_seconds': 21, 'files': files}
+(OUT/'current-guide.json').write_text(json.dumps(record,ensure_ascii=False,indent=2)+'\n')
 print('Current UI guide rendered:',OUT/'current-guide.mp4')

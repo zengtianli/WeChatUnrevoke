@@ -265,7 +265,12 @@ def main():
     for file in ("style.css", "app.js"):
         shutil.copy2(ROOT / "site" / file, OUT / file)
     page = (ROOT / "site/index.html").read_text()
-    page = page.replace("{{VERSION}}", version).replace("{{GUIDE_VERSION}}", escape(guide['version'])).replace("{{SIZE}}", f"{asset['size'] / 1_000_000:.1f}")
+    guide_label = guide['version']
+    if guide.get('recording_scope') == 'working_tree':
+        guide_label += f" 本地源码 {guide['source_commit'][:7]}（公开下载为 v{version} 构建 {release_build}）"
+        page = page.replace('当前应用界面', '本地构建界面').replace('当前版本的三个常见状态。', '三个常见保护状态。')
+        page = page.replace('当前版本状态导览', '保护状态导览').replace('下载当前界面导览', '下载界面导览')
+    page = page.replace("{{VERSION}}", version).replace("{{GUIDE_VERSION}}", escape(guide_label)).replace("{{SIZE}}", f"{asset['size'] / 1_000_000:.1f}")
     page = page.replace("{{RELEASE_URL}}", escape(record['source'], quote=True))
     if guide['version'] != version:
         page = page.replace('当前应用界面', '原版本界面参考').replace('当前版本的三个常见状态。', '原版本的三个常见状态。')
