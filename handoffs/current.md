@@ -1,5 +1,14 @@
 # Chapter 源码与测试交接（2026-10-08）
 
+## 2026-12-02 本机验收与装机
+
+- 功能实测复用 Chapter 在 10:05 写入的通过回执，原件为 `perf/acceptance/run-2gzcig_k/functionality.json`。装机前回读为 1.0.18 (176)，当时构建输入校验失败，候选为 (182)。
+- 隐私固定脚本从 Chapter 指定的原仓读取本机边界策略、发布物与 Git 引用，运行时检查仍使用隔离副本。热更新固定脚本使用隔离的当前与旧版 CLI 检查目录更新和回退。
+- 完成条件是装机回执核到实际 App、各项固定验收读回、当前输入的测试和性能样本。执行入口为本仓的 `scripts/install-local.py`、Chapter 的 `l10n shots`、`sop accept` 和 `sop run`。共享编译槽与性能安静门由原调度管理。
+- 热更新三项通过（`perf/acceptance/run-c2mi5_yt/hot_update.json`），隐私六项运行时与九项公开边界扫描通过（`perf/acceptance/run-e_jpo75c/privacy.json`）。采样门记录负载 32.5、12 核且有构建，退出 75。待原队列续测。
+- 配置导入形态用 `python3 tests/import_forms.py` 核验，原件在 `build/import-forms/report.json`。共享配置导入和窗口拖放能力仍待补齐。两种语言用 `chapter l10n shots --app unrevoke-mac` 生成截图后运行 `chapter sop accept --app unrevoke-mac --check localization --json`。实装后核 `chapter sop verify-build-receipt --app unrevoke-mac --artifact /Applications/WeChatUnrevoke.app --json` 和 installed_icon。
+- 这一轮在写入权到期时中断（本节是那时写的，之后才入库）。没提交的还有 `scripts/build-site.py`、`scripts/render-current-guide.py`（导览按本地化源码重绑）和新文件 `tests/import_forms.py`；已提交的是 `a9531e0`（干净环境验收读 `SOP_INSTALLED_APP`）、`b57e67b`（隐私扫描用源码检出）。最后核到的装机与回执都是 1.0.18 (176)，新版装机、installed_icon、双语截图、导览逐帧复核、全量测试（`chapter sop run --app unrevoke-mac --test-only --now --offline --json`）和性能样本都没做完。配置导入实测：候选包接受 JSON 但隔离读回是默认值，文件夹和五种压缩包导入全失败，设置窗也没有拖放和识别预览（`build/import-forms/report.json`）；MacKit、Podium、Tempo 是在各自 App 里实现的多形态导入，可参照。Chapter 重新派活后先 `git status --short`、`git diff --check` 核这三个文件再按路径提交。（会话落地时发现）
+
 ## 2026-12-02：干净环境验收的被测 App
 
 - `tests/clean_env.py` 读取 `SOP_INSTALLED_APP`，缺省使用 `/Applications/WeChatUnrevoke.app`。共享运行器从所选包的隔离副本解析 CLI 和主程序。单独复验 11 月 18 日的发行同款构建时，构建后运行 `python3 tests/clean_env.py --app "$PWD/build/clean-env/WeChatUnrevoke.app"`。
