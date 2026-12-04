@@ -1171,7 +1171,7 @@ shortcuts 与共享层（config status|export|import|sync|language、update）�
   unrevoke logs [--json]
   unrevoke config status [--json]
   unrevoke config export -o <file> [--json]
-  unrevoke config import <file> --yes [--json]
+  unrevoke config import <配置文件、文件夹或 ZIP/RAR/7z> --yes|--dry-run [--json]
   unrevoke config sync on|off --yes [--dry-run] [--json]
   unrevoke config language [set system|zh-Hans|en --yes] [--dry-run] [--json]
   unrevoke update check [--json]

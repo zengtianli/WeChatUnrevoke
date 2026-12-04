@@ -34,7 +34,7 @@ enum UnrevokeLifecycle {
         let domain = defaultsDomain ?? ProductLifecycle.productID
         guard !domain.isEmpty, let defaults = UserDefaults(suiteName: domain) else { throw HostError() }
         var product = AppLifecycleCLI.Product(command: "unrevoke", name: ProductLifecycle.name,
-            configuration: ProductLifecycle.makeConfiguration(defaults: defaults),
+            configuration: ProductLifecycle.makeConfiguration(defaults: defaults, defaultsDomain: domain),
             updateSource: ProductLifecycle.updateSource(bundle: bundle), bundle: bundle)
         // A fixture never inspects or notifies the real window process.
         if ProcessInfo.processInfo.environment["APP_LIFECYCLE_SUPPORT_DIR"] != nil {
@@ -46,7 +46,7 @@ enum UnrevokeLifecycle {
     /// Call on the main thread before the legacy dispatcher switches on its verb.
     static func run(_ arguments: [String], executableURL: URL, defaultsDomain: String? = nil) -> Int32 {
         do {
-            return AppLifecycleCLI.run(arguments,
+            return ProductLifecycle.run(arguments,
                 product: try makeProduct(executableURL: executableURL, defaultsDomain: defaultsDomain))
         } catch {
             if arguments.contains("--json") {

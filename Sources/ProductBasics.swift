@@ -1,13 +1,35 @@
 import AppKit
 import Foundation
 
+@MainActor
+private final class SettingsDropView: NSView {
+    var receive: ((URL) -> Void)?
+
+    private func file(_ board: NSPasteboard) -> URL? {
+        let urls = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]
+        return urls?.count == 1 ? urls?.first : nil
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        file(sender.draggingPasteboard) == nil ? [] : .copy
+    }
+
+    func drop(_ board: NSPasteboard) -> Bool {
+        guard let url = file(board), let receive else { return false }
+        receive(url)
+        return true
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool { drop(sender.draggingPasteboard) }
+}
+
 // App entry only; the shared product configuration factory also compiles into
 // the companion CLI without requiring GUI controls or the app entry point.
 extension ProductLifecycle {
     @MainActor
     static func commandMode(_ words: [String]) -> Int32? {
         if AppLifecycleCLI.handles(words.first) {
-            return AppLifecycleCLI.run(words, product: .init(command: "WeChatUnrevoke", name: name,
+            return run(words, product: .init(command: "WeChatUnrevoke", name: name,
                 configuration: makeConfiguration(), updateSource: updateSource()))
         }
         return ProductSettings.commandMode(words)
@@ -31,6 +53,9 @@ final class ProductSettings: NSObject {
     let shortcutEnabled = NSSwitch()
     let shortcutChoice = NSPopUpButton()
     let shortcutStatus = AppLifecycleUI.detailLabel()
+    private weak var importConfiguration: AppConfiguration?
+    private var previewTask: Task<Void, Never>?
+    fileprivate var askImport: (NSAlert, NSWindow) -> Bool = { alert, window in window.isVisible && ConfirmDialog.ask(alert) }
     let choices: [AppShortcuts.Binding] = [
         .init(key: "r", modifiers: .command),
         .init(key: "r", modifiers: [.command, .shift]),
@@ -68,12 +93,16 @@ final class ProductSettings: NSObject {
     static func install(configuration: AppConfiguration, login: LoginItem? = nil) {
         let settings = ProductSettings(defaults: ProductLifecycle.preferences(), login: login ?? .shared)
         current = settings
+        settings.importConfiguration = configuration
         configuration.onChange = {
             settings.refresh()
             NotificationCenter.default.post(name: .unrevokePreferencesChanged, object: nil)
         }
         AppLifecycleUI.shared.productGroups = { settings.groups() }
-        AppLifecycleUI.shared.willShow = { settings.shortcuts.installMenu(); settings.login.refresh(); settings.refresh() }
+        AppLifecycleUI.shared.willShow = {
+            settings.shortcuts.installMenu(); settings.login.refresh(); settings.refresh()
+            settings.connectImport()
+        }
         settings.shortcuts.installMenu()
         settings.refresh()
     }
@@ -90,6 +119,63 @@ final class ProductSettings: NSObject {
             shortcutChoice.selectItem(at: index)
         } else { shortcutChoice.select(nil) }
         shortcutStatus.stringValue = shortcuts.displayText
+    }
+
+    /// The shared settings window owns layout and export. Attach this product's importer to
+    /// its existing target/action button once the window has been constructed.
+    private func connectImport() {
+        guard let window = variant.window, let content = window.contentView, !(content is SettingsDropView) else { return }
+        func findImport(in view: NSView) -> NSButton? {
+            if let button = view as? NSButton, button.target === AppLifecycleUI.shared,
+               button.action == NSSelectorFromString("importConfiguration") { return button }
+            for child in view.subviews { if let button = findImport(in: child) { return button } }
+            return nil
+        }
+        guard let button = findImport(in: content) else { return }
+        button.target = self
+        button.action = #selector(chooseImport)
+        button.toolTip = LifecycleText.pick("Choose a backup, folder or archive, or drop it into this window.",
+                                            "选择配置备份、文件夹或压缩包，也可直接拖入此窗口。")
+        let drop = SettingsDropView(frame: content.bounds)
+        drop.registerForDraggedTypes([.fileURL])
+        drop.receive = { [weak self] url in self?.preview(url) }
+        window.contentView = drop
+        content.frame = drop.bounds
+        content.autoresizingMask = [.width, .height]
+        drop.addSubview(content)
+    }
+
+    @objc fileprivate func chooseImport() {
+        guard let window = variant.window else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = true
+        panel.beginSheetModal(for: window) { [weak self] response in
+            if response == .OK, let url = panel.url { self?.preview(url) }
+        }
+    }
+
+    private func preview(_ url: URL) {
+        guard let config = importConfiguration else { return }
+        previewTask?.cancel()
+        previewTask = Task {
+            do {
+                let plan = try await Task.detached(priority: .userInitiated) { try SettingsImport(url: url) }.value
+                guard !Task.isCancelled, let window = variant.window else { return }
+                try confirmImport(plan, configuration: config) { askImport($0, window) }
+            } catch {
+                guard !Task.isCancelled, let window = variant.window, window.isVisible else { return }
+                let alert = NSAlert(error: error)
+                _ = await alert.beginSheetModal(for: window)
+            }
+        }
+    }
+
+    fileprivate func confirmImport(_ plan: SettingsImport, configuration: AppConfiguration, ask: (NSAlert) -> Bool) throws {
+        let confirm = LifecycleText.pick("Import", "导入")
+        let alert = ConfirmDialog.make(title: LifecycleText.pick("Import these settings?", "导入这份配置？"),
+            body: plan.summary + "\n\n" + LifecycleText.pick("Your current settings will be backed up.", "当前配置将自动备份。"), ok: confirm)
+        if ask(alert) { try configuration.importData(plan.prepared(for: configuration)); refresh() }
     }
 
     /// The switch shows what the system reports, never a remembered value.
@@ -278,6 +364,29 @@ enum ProductBasicsSelfTest {
             }
             func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
             let views = app.windows.compactMap(\.contentView).flatMap(descendants)
+            let drop = settings.variant.window?.contentView as? SettingsDropView
+            checks["import.window_and_button"] = drop?.registeredDraggedTypes.contains(.fileURL) == true
+                && views.compactMap { $0 as? NSButton }.contains { $0.target === settings && $0.action == #selector(ProductSettings.chooseImport) }
+            let prior = try config.exportData()
+            let folder = directory.appendingPathComponent("drop-fixture")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let material = try PropertyListSerialization.data(fromPropertyList: ["variant": "keeptip"], format: .binary, options: 0)
+            try material.write(to: folder.appendingPathComponent(ProductLifecycle.productID + ".plist"))
+            try Data().write(to: folder.appendingPathComponent("readme.txt"))
+            let board = NSPasteboard.withUniqueName()
+            defer { board.releaseGlobally() }
+            board.writeObjects([folder as NSURL])
+            for confirmed in [false, true] {
+                var preview: String?
+                settings.askImport = { alert, _ in preview = alert.informativeText; return confirmed }
+                let accepted = drop?.drop(board) == true
+                let end = Date().addingTimeInterval(5)
+                while accepted && preview == nil && Date() < end { RunLoop.current.run(until: Date().addingTimeInterval(0.01)) }
+                checks[confirmed ? "import.drop_confirm" : "import.drop_cancel"] = accepted
+                    && preview?.contains(ProductLifecycle.productID + ".plist") == true && preview?.contains("readme.txt") == true
+                    && settings.defaults.string(forKey: "variant") == (confirmed ? "keeptip" : "silent")
+            }
+            try config.importData(prior)
             let options = views.compactMap { $0 as? NSSwitch }.filter { NSStringFromSelector($0.action ?? #selector(ProductSettings.changed(_:))).contains("changedUpdateOption") }
             if let toggle = options.first {
                 toggle.state = .on; act(toggle)

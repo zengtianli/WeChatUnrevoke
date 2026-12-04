@@ -101,6 +101,12 @@ import json, os, shutil, sys, tempfile
 from pathlib import Path
 sys.path.insert(0, str(Path(sys.argv[1]).parent))
 import sim_lane
+def compile_app(project):
+    try:
+        return sim_lane.build(project, 'Unrevoke', 'mac', config)
+    except sim_lane.Busy as error:
+        print(error, file=sys.stderr)
+        raise SystemExit(75)
 root, config, output = Path(sys.argv[2]), sys.argv[3], Path(sys.argv[4])
 # The SDK defaults to the current Mac architecture for local iteration. A
 # distributable targets generic macOS so Xcode honors Release's full ARCHS.
@@ -127,9 +133,9 @@ else:
                     shutil.copytree(source, target)
                 else:
                     shutil.copy2(source, target)
-            built = sim_lane.build(staged, 'Unrevoke', 'mac', config)
+            built = compile_app(staged)
     else:
-        built = sim_lane.build(root, 'Unrevoke', 'mac', config)
+        built = compile_app(root)
     output.write_text(json.dumps(built, ensure_ascii=False, indent=2) + '\n')
 print(built['app_path'])
 PY_SDK
@@ -174,13 +180,28 @@ CLI_OUT="$DIR/build/cli-$CONFIG"
 rm -rf "$CLI_OUT"; mkdir -p "$CLI_OUT"
 CLI_OPT=-Onone
 if [ "$CONFIG" = "Release" ]; then CLI_OPT=-O; fi
+compile_cli() {
+  if [ ! -f "$SIM_LANE" ]; then xcrun swiftc "$@"; return; fi
+  "${PYTHON:-python3}" - "$SIM_LANE" "$@" <<'PY_CLI'
+import subprocess, sys
+from pathlib import Path
+sys.path.insert(0, str(Path(sys.argv[1]).parent))
+from sim_lane import BuildSlot, Busy
+try:
+    with BuildSlot("unrevoke CLI", wait=0):
+        raise SystemExit(subprocess.call(["xcrun", "swiftc", *sys.argv[2:]]))
+except Busy as error:
+    print(error, file=sys.stderr)
+    raise SystemExit(75)
+PY_CLI
+}
 if [ "${UNIVERSAL:-0}" = "1" ]; then
   for arch in arm64 x86_64; do
-    xcrun swiftc "$CLI_OPT" -target "$arch-apple-macos13.0" -o "$CLI_OUT/unrevoke-$arch" "${CLI_SOURCES[@]}"
+    compile_cli "$CLI_OPT" -target "$arch-apple-macos13.0" -o "$CLI_OUT/unrevoke-$arch" "${CLI_SOURCES[@]}"
   done
   lipo -create -output "$CLI_OUT/unrevoke" "$CLI_OUT/unrevoke-arm64" "$CLI_OUT/unrevoke-x86_64"
 else
-  xcrun swiftc "$CLI_OPT" -target "$(uname -m)-apple-macos13.0" -o "$CLI_OUT/unrevoke" "${CLI_SOURCES[@]}"
+  compile_cli "$CLI_OPT" -target "$(uname -m)-apple-macos13.0" -o "$CLI_OUT/unrevoke" "${CLI_SOURCES[@]}"
 fi
 mkdir -p "$APP/Contents/Resources/bin"
 install -m 755 "$CLI_OUT/unrevoke" "$APP/Contents/Resources/bin/unrevoke"
