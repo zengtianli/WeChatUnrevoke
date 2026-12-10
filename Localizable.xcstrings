@@ -2041,6 +2041,23 @@
         }
       }
     },
+    "This copy of WeChat belongs to the system administrator (usual for the App Store edition), so it can only be changed with administrator rights, and macOS refused that. The App Management permission given to WeChatUnrevoke most likely does not cover such a change, so granting it again is unlikely to help. Use the website edition of WeChat instead: back up important chats, quit WeChat, move WeChat from Applications to the Trash, install it from mac.weixin.qq.com, then come back and turn protection on.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This copy of WeChat belongs to the system administrator (usual for the App Store edition), so it can only be changed with administrator rights, and macOS refused that. The App Management permission given to WeChatUnrevoke most likely does not cover such a change, so granting it again is unlikely to help. Use the website edition of WeChat instead: back up important chats, quit WeChat, move WeChat from Applications to the Trash, install it from mac.weixin.qq.com, then come back and turn protection on."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这份微信归系统管理员所有（App Store 版通常如此），只能以管理员身份修改，而 macOS 拒绝了。给 WeChatUnrevoke 的「App 管理」授权多半管不到这种修改，重新授权一般没有用。请改用官网版微信：先备份重要的聊天记录，退出微信，把「应用程序」里的微信移到废纸篓，从 mac.weixin.qq.com 下载安装，再回到这里开启防撤回。"
+          }
+        }
+      }
+    },
     "This is a historical file result, not the current state of the selected WeChat app.": {
       "extractionState": "manual",
       "localizations": {

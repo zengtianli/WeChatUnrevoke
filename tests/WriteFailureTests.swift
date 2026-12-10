@@ -103,6 +103,19 @@ struct WriteFailureTests {
                      "A stale grant from an earlier version needs its own step")
         precondition(!appManagementFix.contains("chflags") && !appManagementFix.contains("ls -le"))
         precondition(issue8.diagnosticOutput.contains("0:365: execution error"))
+        // Issue #16 (1.0.18, App Store 270416, macOS 27): the same refusal of an administrator write, with
+        // App Management already granted. The root process is started by launchd, not by this app, so the
+        // grant does not reach it: never send that user back to the App Management list.
+        let issue16 = EngineError.writeFailure(code: 1, output: issue8.diagnosticOutput, admin: true)
+        guard case .writeBlocked(let issue16Codes, _) = issue16, issue16Codes == ["appManagementAsAdmin"] else {
+            preconditionFailure("\(issue16)")
+        }
+        precondition(issue16.localizedDescription.contains("mac.weixin.qq.com"))
+        precondition(!issue16.localizedDescription.contains(String(localized: "remove it with −, then add this copy with +")))
+        precondition(issue16.diagnosticOutput == issue8.diagnosticOutput)
+        let lockedAsAdmin = EngineError.writeFailure(code: 1, output: "Write blocked: immutable", admin: true)
+        precondition(lockedAsAdmin.localizedDescription == L.err_writeBlocked(["immutable"]))
+        print("PASS: issue #16 administrator write refused by macOS points to the website edition, not to a re-grant")
         print("PASS: issue #8 report maps to App Management, including the re-grant step after an update")
         print("PASS: engine-named write blockers map to their own fix; arch/blocker fields decode with legacy fallback")
         print("PASS: optional version/channel fields decode; older engines fall back; App Store write access stays separate from entitlements")

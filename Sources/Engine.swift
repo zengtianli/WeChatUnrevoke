@@ -60,14 +60,20 @@ enum EngineError: LocalizedError {
         }
     }
 
-    static func writeFailure(code: Int32, output: String) -> EngineError {
+    /// `admin`：这次写入是不是经系统授权框以 root 执行的。macOS 由 launchd 起那个 root 进程
+    /// （`com.apple.security.authtrampoline`，auid 0），它不算本应用的子进程，用户给
+    /// WeChatUnrevoke 的「App 管理」授权管不到它（#8、#16）；这时再让人重新授权是白跑一趟。
+    static func writeFailure(code: Int32, output: String, admin: Bool = false) -> EngineError {
         // 新引擎在写入被拒后自己判明原因并打印 `Write blocked: a,b`；有这一行就照它说，
         // 不在这里猜。旧引擎没有这一行，回落到下面的逐项排查文案。
         if let line = output.split(whereSeparator: \.isNewline).map({ $0.trimmingCharacters(in: .whitespaces) })
             .first(where: { $0.hasPrefix("Write blocked: ") }) {
             let codes = line.dropFirst("Write blocked: ".count).split(separator: ",")
                 .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-            if !codes.isEmpty { return .writeBlocked(codes: codes, output: output) }
+            if !codes.isEmpty {
+                return .writeBlocked(codes: codes.map { admin && $0 == "appManagement" ? "appManagementAsAdmin" : $0 },
+                                     output: output)
+            }
         }
         // A permission error alone cannot distinguish App Management from file
         // ownership, ACLs or locked files. Offer checks, not a claimed TCC verdict.
@@ -272,7 +278,7 @@ actor Engine {
         do {
             return try await run(args, timeout: Engine.timeoutWrite, admin: admin)
         } catch let EngineError.failed(code, output) {
-            throw EngineError.writeFailure(code: code, output: output)
+            throw EngineError.writeFailure(code: code, output: output, admin: admin)
         }
     }
 
