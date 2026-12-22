@@ -1,6 +1,6 @@
 # WeChatUnrevoke · 照苹果的直觉来（2026-11-27）
 
-依据 `~/Apps/docs/owner-standard.md` 第 6 条和 `~/Apps/handoffs/apple-gestures-rollout-20261127.md` 的通用任务书。本款方案在 `handoffs/owner-standard-20261127.md`，这一轮只做其中标了“根 6”的两条，加上已定八件的第 8 件。做法细节在本仓 `CLAUDE.md`「照苹果的直觉来」一节（本机文件，不入库），这里记做了什么、验到哪、还差什么。
+依据 `~/Apps/docs/owner-standard.md` 第 6 条和 `~/Apps/handoffs/apple-gestures-rollout-20261127.md` 的通用任务书。本款方案在 `~/Apps/handoffs/archive/批量合并-20261223/owner-standard-20261127.md`，这一轮只做其中标了“根 6”的两条，加上已定八件的第 8 件。做法细节在本仓 `CLAUDE.md`「照苹果的直觉来」一节（本机文件，不入库），这里记做了什么、验到哪、还差什么。
 
 ## 做了哪几条
 
