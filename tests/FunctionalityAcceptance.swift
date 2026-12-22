@@ -4,8 +4,10 @@ import Darwin
 /// Real AppModel/Engine acceptance; every write is restricted to the disposable sibling bundle.
 @main
 struct FunctionalityAcceptance {
+    static let started = ProcessInfo.processInfo.systemUptime
     static func progress(_ message: String) {
-        FileHandle.standardOutput.write(Data(("Functionality: " + message + "\n").utf8))
+        let elapsed = Int(ProcessInfo.processInfo.systemUptime - started)
+        FileHandle.standardOutput.write(Data("Functionality: [\(elapsed)s] \(message)\n".utf8))
     }
     struct CheckError: LocalizedError {
         let message: String
@@ -39,6 +41,9 @@ struct FunctionalityAcceptance {
         try require(copy.deletingLastPathComponent() == workspace && copy.lastPathComponent == "WeChat.app",
                     "Refusing a target outside the isolated acceptance workspace.")
         try require(copy.path != Engine.defaultWeChatPath, "Refusing the installed WeChat bundle.")
+        // The engine resets privacy grants by bundle id, which the copy shares with the real WeChat.
+        try require(ProcessInfo.processInfo.environment["WECHATTWEAK_KEEP_PRIVACY_GRANTS"] == "1",
+                    "Refusing to re-sign a copy that would clear the real WeChat's privacy permissions.")
         let defaults = UserDefaults.standard
         defaults.removePersistentDomain(forName: identifier)
         defaults.set(copy.path, forKey: "weChatPath")

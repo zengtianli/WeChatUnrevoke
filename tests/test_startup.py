@@ -7,6 +7,9 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+# Without this the driver starts one frontend per source file, one after another, and each parses every
+# other file again. One frontend for the whole module does the same unoptimised build with half the work.
+COMPILE = ["-whole-module-optimization", "-Onone"]
 
 
 class StartupRegression(unittest.TestCase):
@@ -51,7 +54,7 @@ class StartupRegression(unittest.TestCase):
                 entry.write_text(original.replace("@main\n", "", 1))
                 sources = sorted(p for p in source_dir.glob("*.swift") if p.name != "UnrevokeApp.swift")
                 executable = macos / "StartupTests"
-                subprocess.run(["xcrun", "swiftc", "-parse-as-library", "-sdk", sdk, "-target", deployment,
+                subprocess.run(["xcrun", "swiftc", *COMPILE, "-parse-as-library", "-sdk", sdk, "-target", deployment,
                                 *map(str, sources), str(entry), str(ROOT / "tests/StartupTests.swift"),
                                 "-o", str(executable)], env=env, capture_output=True, text=True, check=True, timeout=180)
                 result = subprocess.run([str(executable)], env=env, capture_output=True, text=True, timeout=20)
@@ -93,7 +96,7 @@ class StartupRegression(unittest.TestCase):
             entry = scratch / "UnrevokeApp.swift"
             # The test owns main, while the production sources are unchanged.
             entry.write_text((ROOT / "Sources/UnrevokeApp.swift").read_text().replace("@main\n", "", 1))
-            subprocess.run(["xcrun", "swiftc", "-parse-as-library", "-sdk", sdk,
+            subprocess.run(["xcrun", "swiftc", *COMPILE, "-parse-as-library", "-sdk", sdk,
                             "-target", f"{platform.machine()}-apple-macos13.0",
                             *map(str, sorted(p for p in (ROOT / "Sources").glob("*.swift") if p.name != "UnrevokeApp.swift")),
                             str(entry), str(ROOT / "tests/ProductConfigurationTests.swift"),

@@ -1,6 +1,12 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# Chapter's queue starts this under launchd ProcessType=Background: efficiency cores and throttled disk, up to 20x
+# slower than the same work in a terminal, so 5-second compiles outlived their 180 s limits. Run once under the
+# ordinary application policy; nice still yields to whatever the user is doing.
+if [ -z "${UNREVOKE_TEST_POLICY:-}" ] && [ -x /usr/sbin/taskpolicy ]; then
+  UNREVOKE_TEST_POLICY=application exec /usr/sbin/taskpolicy -a /usr/bin/nice -n 10 /bin/bash tests/run.sh "$@"
+fi
 _XCODE_ENV_SH="${XCODE_ENV_SH:-$HOME/Dev/tools/dev/lib/tools/macapp/xcode_env.sh}"
 if [ -f "$_XCODE_ENV_SH" ]; then
   source "$_XCODE_ENV_SH"

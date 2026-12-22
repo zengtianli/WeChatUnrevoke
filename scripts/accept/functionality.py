@@ -26,6 +26,11 @@ class Unavailable(Exception):
 # Chapter stops the whole acceptor at 600 s; leave room for the compile, the clone and the command-line contract.
 HARNESS_TIMEOUT = 480
 
+# Chapter's queue runs under launchd ProcessType=Background, which confines every job to the efficiency
+# cores and throttles its disk access. A compile and three re-signs of a 1+ GB bundle there measure the queue, not the
+# product: a user's click runs with the ordinary application policy. nice still yields to foreground work.
+APPLICATION_POLICY = ["/usr/sbin/taskpolicy", "-a", "/usr/bin/nice", "-n", "10"]
+
 
 def children(pid):
     table = subprocess.run(["/bin/ps", "-axo", "pid=,ppid="], text=True, stdout=subprocess.PIPE,
@@ -140,6 +145,9 @@ def main():
         if not engine.is_file() or not os.access(engine, os.X_OK) or not config.is_file():
             raise Unavailable("缺少已构建的 wechattweak/config.json；用 UNREVOKE_ACCEPT_ENGINE 和 UNREVOKE_ACCEPT_CONFIG 指定现有文件。")
         env = xcode_env()
+        # The copy shares the real WeChat's bundle id. Without this the engine answers the copy's new signing
+        # identity with `tccutil reset`, revoking the real WeChat's screen, microphone and camera permissions.
+        env["WECHATTWEAK_KEEP_PRIVACY_GRANTS"] = "1"
         before = fingerprint(source)
         scratch = Path(tempfile.mkdtemp(prefix="functionality-", dir=BUILD))
         app = scratch / "UnrevokeFunctionality.app"
@@ -157,7 +165,7 @@ def main():
         shutil.copy2(config, resources / "config.json")
         executable = macos / "UnrevokeFunctionality"
         print("Functionality: compiling the actual AppModel/Engine harness.", flush=True)
-        run(["xcrun", "swiftc", "-parse-as-library", "Sources/Models.swift",
+        run([*APPLICATION_POLICY, "xcrun", "swiftc", "-parse-as-library", "Sources/Models.swift",
              "Sources/Engine.swift", "Sources/WriteHistory.swift", "Sources/ViewModel.swift", "tests/FunctionalityAcceptance.swift",
              "-o", str(executable)], env=env)
         copy = scratch / "WeChat.app"
@@ -167,7 +175,7 @@ def main():
             raise RuntimeError("副本没有独立 inode，已拒绝写入。")
         print("Functionality: isolated clone prepared; checking patch and restore.", flush=True)
         report = scratch / "result.json"
-        completed = run_harness([str(executable), str(copy), str(report)], env=env, timeout=HARNESS_TIMEOUT)
+        completed = run_harness([*APPLICATION_POLICY, str(executable), str(copy), str(report)], env=env, timeout=HARNESS_TIMEOUT)
         if completed.returncode:
             message = clean(completed.stdout.strip())
             if completed.returncode == 78:

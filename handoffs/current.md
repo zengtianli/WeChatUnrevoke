@@ -1,5 +1,12 @@
 # Chapter 源码与测试交接（2026-10-08）
 
+## 2026-12-22：测试与功能验收转绿的根因
+
+- 12-15 的 4 红和验收 480 秒超时同一个来源：队列工人由 launchd 以 `ProcessType=Background` 起，整组只用能效核、磁盘限速。同一段 CPU 循环终端 1.1 秒、launchd Background 22.9 秒（约 20 倍）、其中加 `taskpolicy -a` 0.4 秒；队列工人若由命令行带起则是普通优先级，所以时快时慢。`taskpolicy -b` 起的进程 `-a` 拉不回来，复现要用 launchd 任务。
+- 启动两条（`tests/test_startup.py`）是 `swiftc` 编译超过 180 秒，不是产品问题；日志里的 `Precondition failed: App.init…` 是旧版 v1.0.11 对照组预期的失败。
+- 改法：`tests/run.sh` 和 `scripts/accept/functionality.py` 用 `taskpolicy -a nice -n 10` 跑；启动夹具改整模块编译（编译 10 秒→5 秒）；`test_functionality_runner.py` 两条改按事件先后判定，不再把解释器启动算进 0.6／0.7 秒。时限都没加长。
+- **功能验收以前每跑一次都会清掉真微信的录屏、麦克风、摄像头授权**：副本与真微信同包名，引擎换签名身份后会 `tccutil reset`。现在传 `WECHATTWEAK_KEEP_PRIVACY_GRANTS=1`，验收程序没有它就拒绝写。手工对副本跑引擎也必须带它（12-22 17:02 手工计时漏带过一次）。
+
 ## 2026-12-04 配置导入与本机收尾
 
 - 开工只见上轮点名的三个文件，无其他暂存。沿 Chapter 原 claims 核对后，站点与导览定向测试 23 项通过，八种材料夹具均可生成，当前源码三个中文状态可以离屏渲染。三文件已按路径本地提交 `ae49bda`。
