@@ -1135,6 +1135,9 @@ class DispatcherBehaviourTests(unittest.TestCase):
         self.assertEqual((code, payload["reason"]), (75, "busy"))
         # Copying WeChat while something else is changing it would copy half a write.
         self.assertEqual(self.cli_json("second", "make")[0], 75)
+        fake_app(self.second, "com.tencent.xinWeChat2")
+        self.assertEqual(self.cli_json("second", "remove", "--yes")[0], 75)
+        self.assertTrue(self.second.exists())
         # The gating check is read while holding the lock, so a busy run never even ran doctor.
         self.assertEqual(self.engine_calls(), [])
         # --dry-run writes nothing and does not need the lock.
@@ -1281,6 +1284,14 @@ class DispatcherBehaviourTests(unittest.TestCase):
         self.assertEqual(self.cli_json("config", "refresh", env={"UNREVOKE_CONFIG_URL": server.url + "/more"})[1]["result"], "unchanged")
         code, payload = self.cli_json("config", "refresh", env={"UNREVOKE_CONFIG_URL": "http://127.0.0.1:9/none"})
         self.assertEqual((code, payload["result"]), (1, "failed"))
+        # The bundled list is in use (as long, but newer) and differs: the server's copy, which the older cache happens
+        # to equal, still has to become the one in use.
+        self.addCleanup(self.bundled_config.write_text, self.bundled_config.read_text())
+        self.bundled_config.write_text(json.dumps(CONFIG + [{"version": "401"}]))
+        os.utime(cache, (1, 1))
+        self.assertEqual(self.cli_json("config")[1]["source"], "bundled")
+        self.assertEqual(self.cli_json("config", "refresh", env={"UNREVOKE_CONFIG_URL": server.url + "/more"})[1]["result"], "refreshed")
+        self.assertEqual(self.cli_json("config")[1]["source"], "cache")
 
 
 if __name__ == "__main__":

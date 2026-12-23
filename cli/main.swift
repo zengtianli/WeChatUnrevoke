@@ -752,7 +752,8 @@ func configRefresh(_ args: [String]) -> Never {
         exit(code)
     }
     guard let url = URL(string: urlText) else { finish(false, "failed", "地址无效：\(urlText)", Code.failed) }
-    let currentCount = activeConfig()?.file.entries?.count ?? 0
+    let current = activeConfig()
+    let currentCount = current?.file.entries?.count ?? 0
     object["previous_entries"] = currentCount
     let fetched = fetch(url)
     if let error = fetched.error { finish(false, "failed", "联网失败：\(error.localizedDescription)", Code.failed) }
@@ -768,7 +769,7 @@ func configRefresh(_ args: [String]) -> Never {
     guard incoming.count >= currentCount else {
         finish(false, "rejected", "远端 \(incoming.count) 条少于现有 \(currentCount) 条（多半是半截响应），缓存未动", Code.failed)
     }
-    let unchanged = fm.contents(atPath: cachedConfig) == data
+    let unchanged = fm.contents(atPath: cachedConfig) == data && current?.source == "cache"   // 缓存没在用时重写一遍，让它用上
     let grew = incoming.count > currentCount
     if unchanged { finish(true, "unchanged", "补丁库已是最新（\(incoming.count) 条）", Code.ok) }
     if dryRun {
@@ -811,7 +812,8 @@ unrevoke patch — 开启防撤回 / 补齐（= 界面的「开启防撤回」�
 前提与界面一致：判决为 unprotected 或 partial 才写；protected / antiRevokeOnly 视为已完成（result
 already_protected，退出 0）；brokenBundle、mixed、unsupportedBuild 拒绝（65）。微信正在运行时拒绝（75）——
 不带 --quit-wechat 不会退出微信；带参数只请求所选 App 正常退出，不强退，--dry-run 不退出。
-界面开着且目标就是界面那份微信时也拒绝（75），避免与界面的自动重打同时写一个包。
+界面开着且目标就是界面那份微信时也拒绝（75），避免与界面的自动重打同时写一个包；界面或另一条 unrevoke
+正在写时同样拒绝（75，reason busy）。
 只处理 CFBundleIdentifier 为 com.tencent.xinWeChat 的包。写完总会重新体检：判决为 protected 或
 antiRevokeOnly 才以 0 退出。重签要几十秒，命令会等到结束；过程中的状态随时可用 unrevoke doctor --json 查。
 """
@@ -829,7 +831,7 @@ unrevoke restore — 还原微信（= 界面的「还原微信」按钮，--yes 
   --json              输出 {ok, result, reason, message, before, after, command, via, engine_output}
 
 前提与界面一致：判决为 protected、antiRevokeOnly 或 partial 才写；unprotected 视为已完成（退出 0）；
-其余拒绝（65）。微信运行且未带 --quit-wechat、或界面正在运行时拒绝（75）。目标是界面那份微信时，先把「曾经保护过」置否（界面的
+其余拒绝（65）。微信运行且未带 --quit-wechat、界面正在运行、或另一个写入正在进行时拒绝（75）。目标是界面那份微信时，先把「曾经保护过」置否（界面的
 自动重打因此不会跟还原抢着写），没还原成则放回原值。写完重新体检，判决为 unprotected 才以 0 退出。
 """
 
@@ -1272,7 +1274,7 @@ unrevoke second — 第二个微信（多开副本；= 界面的「第二个微�
            退不掉以 75 拒绝、不写；完成后不替你重新打开它（界面也不重开）
 
 副本固定在 ~/Applications/WeChat2.app（偏好 secondWeChatPath 可改）、包名 com.tencent.xinWeChat2，有自己的登录和
-聊天记录。副本正在运行时 make、remove 以 75 拒绝；不带 --quit-second 不会替你退出它。主微信的版本尚未收录（关不掉副本的更新器）
+聊天记录。副本正在运行、或界面与另一条 unrevoke 正在写时 make、remove 以 75 拒绝；不带 --quit-second 不会替你退出它。主微信的版本尚未收录（关不掉副本的更新器）
 时引擎拒绝并以 1 退出，不留半成品；那个位置上放着别的东西时同样拒绝。
 """
 
@@ -1346,6 +1348,13 @@ func secondCommand(_ args: [String]) -> Never {
             finish(false, Code.busy, "refused", "第二个微信没有退出（只请求它正常退出，不强退）；没有写入。自己退出它后再试", quitReport)
         }
     }
+    /// make 与 remove 真动手前都拿写锁，和界面一致：不复制写到一半的微信，也不删正在重做的副本。
+    func lockOrFinish() {
+        guard let problem = lockWrites() else { return }
+        let busy = problem == "busy"
+        finish(false, busy ? Code.busy : Code.failed, busy ? "refused" : "failed",
+               busy ? "另一个写入（unrevoke 命令或界面）正在进行，等它结束再试" : problem, quitReport)
+    }
     switch action {
     case "status":
         if json { state["ok"] = true; emit(state); exit(Code.ok) }
@@ -1367,10 +1376,7 @@ func secondCommand(_ args: [String]) -> Never {
             finish(true, Code.ok, exists ? "would_update" : "would_create", "将执行：wechattweak " + command.joined(separator: " "),
                    ["dry_run": true, "command": [engine] + command].merging(quitReport) { $1 })
         }
-        if let problem = lockWrites() {
-            finish(false, problem == "busy" ? Code.busy : Code.failed, problem == "busy" ? "refused" : "failed",
-                   problem == "busy" ? "另一个写入（unrevoke 命令或界面）正在进行，等它结束再试" : problem, quitReport)
-        }
+        lockOrFinish()
         stopSecondIfRunning()
         let result = run(engine, command, timeout: 600, environment: engineEnvironment())
         state = secondState().merging(["action": action]) { $1 }
@@ -1395,6 +1401,7 @@ func secondCommand(_ args: [String]) -> Never {
             finish(true, Code.ok, "would_remove", "会把 \(path) 移到废纸篓\(plan)（--dry-run，未动）",
                    ["dry_run": true].merging(quitReport) { $1 })
         }
+        lockOrFinish()
         stopSecondIfRunning()
         do {
             try fm.trashItem(at: URL(fileURLWithPath: path), resultingItemURL: nil)

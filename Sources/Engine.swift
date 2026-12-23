@@ -114,7 +114,7 @@ enum ConfigRefresh: Equatable {
     }
 }
 
-/// 与命令行 `unrevoke patch | restore | second make` 共用的写锁（cli/main.swift 的 lockWrites）：
+/// 与命令行 `unrevoke patch | restore | second make | second remove` 共用的写锁（cli/main.swift 的 lockWrites）：
 /// 两边各起一个引擎同时重签同一个微信会互相删掉签名用的临时文件。对象释放或进程退出即放锁。
 final class WriteLock {
     private let descriptor: Int32

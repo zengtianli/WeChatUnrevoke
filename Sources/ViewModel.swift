@@ -266,13 +266,13 @@ final class AppModel: ObservableObject {
                 return try await self.engine.patch(variant: current.onlyVariant ?? self.variant, admin: false)
             }
             if succeeded && (status?.overall == .protected || status?.overall == .antiRevokeOnly) {
-                notify(L.notif_repatched(fresh.build ?? "?"))
+                await notify(L.notif_repatched(fresh.build ?? "?"))
             } else {
-                notifyPatchNeeded(fresh)
+                await notifyPatchNeeded(fresh)
             }
         } else if previous?.overall == .protected || previous?.overall == .antiRevokeOnly || knownBuild != fresh.build {
             // 够不着 —— 只说一声，绝不背着人弹授权框或强退微信。
-            notifyPatchNeeded(fresh)
+            await notifyPatchNeeded(fresh)
         }
     }
 
@@ -668,12 +668,13 @@ final class AppModel: ObservableObject {
         Task { await requestNotificationPermission() }
     }
 
-    private func notifyPatchNeeded(_ status: DoctorStatus) {
+    private func notifyPatchNeeded(_ status: DoctorStatus) async {
         let target = status.build.map { ReapplyNotification.Target(build: $0, path: Engine.weChatPath) }
-        notify(L.notif_needsYou(status.build ?? "?"), target: target)
+        await notify(L.notif_needsYou(status.build ?? "?"), target: target)
     }
 
-    private func notify(_ body: String, target: ReapplyNotification.Target? = nil) {
+    /// 等系统接手再返回：写完后应用可能紧接着就退出。
+    private func notify(_ body: String, target: ReapplyNotification.Target? = nil) async {
         let content = UNMutableNotificationContent()
         content.title = "WeChatUnrevoke"
         content.body = body
@@ -682,13 +683,11 @@ final class AppModel: ObservableObject {
             content.userInfo = target.userInfo
         }
         let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
-        Task {
-            do {
-                try await notifications.post(request)
-                notificationIssue = nil
-            } catch {
-                notificationIssue = error.localizedDescription
-            }
+        do {
+            try await notifications.post(request)
+            notificationIssue = nil
+        } catch {
+            notificationIssue = error.localizedDescription
         }
     }
 }
