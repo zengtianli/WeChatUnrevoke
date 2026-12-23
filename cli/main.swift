@@ -1116,6 +1116,7 @@ unrevoke — WeChatUnrevoke 命令行。界面给人用，命令行给 Agent 用
 \(AppLifecycleCLI.helpLanguageSet("unrevoke"))
 其他：
   unrevoke version [--json] | --version | --help
+  unrevoke manifest --json                       共享命令登记与界面功能对照
 
 --json 输出：成功 {"ok": true, …}；失败 {"ok": false, …, "message": 原因, "exit_code": N}，同时退出码非 0。
 失败的短码：用法错误与只读命令在 "error"（usage、no_app、not_wechat、engine、timeout、engine_missing、
@@ -1412,26 +1413,80 @@ func versionCommand(_ args: [String]) -> Never {
     exit(Code.ok)
 }
 
+func lifecycleCommand(_ verb: String, _ args: [String]) -> Int32 {
+    UnrevokeLifecycle.run([verb] + args, executableURL: URL(fileURLWithPath: executablePath()), defaultsDomain: prefsDomain)
+}
+
+var registry = AppCommands(name: "unrevoke", title: "WeChatUnrevoke") {
+    let info = versionInfo()
+    return "\(info.short) (\(info.build))"
+}
+registry.mounts = [
+    .init("doctor", .read, "查看微信保护状态与诊断", features: ["": [
+        "状态卡（防撤回已生效、还没打补丁、部分保护、版本未收录、签名权限掉了、字节对不上）",
+        "详情（微信版本、防撤回、拦截自动更新、签名权限、签名、系统完整性保护、需要管理员密码）",
+        "重新检查", "出错提示（找不到微信、引擎体检报错）", "复制诊断报告",
+        "微信更新后的系统通知（已自动打回或需要处理）"]], run: { doctorCommand($0) }),
+    .init("versions", .read, "查看支持版本", run: { versionsCommand($0) }),
+    .init("patch", .write, "开启或补齐防撤回", features: [
+        "": ["开启防撤回", "补齐"],
+        "--quit-wechat": ["退出微信并继续（完成后重新打开微信）"]
+    ], run: { writeCommand("patch", $0) }),
+    .init("restore", .write, "还原微信", features: ["": ["还原微信"]], run: { writeCommand("restore", $0) }),
+    .init("settings", .read, "微信保护偏好", features: ["": ["防撤回方式", "微信更新后自动打回补丁"]],
+          subs: [.init("set", .write)], run: { settingsCommand($0) }),
+    .init("login", .read, "开机自动运行", features: ["": ["开机自动运行"]],
+          subs: [.init("on", .write), .init("off", .write)], run: { loginCommand($0) }),
+    .init("logs", .read, "上一次写入的日志", features: [
+        "": ["界面上一次写入的引擎日志与错误（出错提示里的写入失败、诊断报告末两段）"]
+    ], run: { logsCommand($0) }),
+    .init("config", .read, "补丁库、界面语言和配置", features: [
+        "": ["补丁库联网更新（启动时自动，更新后提示「补丁库已更新」）"],
+        "sync": ["使用 iCloud 记住配置"], "export": ["导出配置"], "import": ["导入配置"],
+        "language": ["界面语言（当前选择、可选值、要不要重新打开才生效）"],
+        "language set": ["界面语言（改成跟随系统 / 简体中文 / English）"]
+    ], subs: [.init("refresh", .write), .init("sync", .write), .init("export", .write),
+              .init("import", .write), .init("language set", .write)], run: { args in
+        if UnrevokeLifecycle.handles(["config"] + args) { return lifecycleCommand("config", args) }
+        configCommand(args)
+    }),
+    .init("second", .read, "查看或管理第二个微信", features: [
+        "": ["第二个微信（创建、更新副本、打开、移除；多开副本的现状）"],
+        "make --quit-second": ["第二个微信正在运行时「退出第二个微信并继续」（更新副本、移除前）"]
+    ], subs: [.init("make", .write), .init("open", .write), .init("remove", .write)], run: { secondCommand($0) }),
+    .init("shortcuts", .read, "查看或设置应用快捷键", features: [
+        "": ["应用快捷键：启用重新检查快捷键"],
+        "set": ["应用快捷键：按键组合（⌘R / ⇧⌘R / ⌥⌘R）"]
+    ], subs: [.init("on", .write), .init("off", .write), .init("set", .write)], run: { shortcutsCommand($0) }),
+    .init("update", .read, "检查更新与软件更新选项", features: [
+        "check": ["检查更新"], "install": ["升级到新版"],
+        "options": ["软件更新：自动检查更新", "软件更新：检查间隔", "软件更新：自动下载新版",
+                    "软件更新：空闲时自动安装", "软件更新：跳过此版", "软件更新：明天提醒"]
+    ], subs: [.init("install", .write)], run: { lifecycleCommand("update", $0) }),
+    .init("version", .read, "查看版本", features: ["": ["当前版本（「设置」窗口标题行）"]],
+          aliases: ["--version", "-V"], run: { versionCommand($0) })
+]
+registry.reserved = [
+    .init("去下载微信", .human, "在 mac.weixin.qq.com 下载微信"),
+    .init("安装教程与使用帮助", .human, "在浏览器打开帮助页"),
+    .init("管理员密码授权框", .human, "系统授权弹窗需人工输入密码"),
+    .init("通知授权", .human, "macOS 的通知授权需人工确认"),
+    .init("设置…", .human, "打开应用的设置窗口（⌘,）"),
+    .init("打开登录项设置…", .human, "打开系统设置并确认是否允许登录项"),
+    .init("界面语言改后「立即重新打开」", .human, "重新打开界面以应用新语言")
+]
+
 let arguments = Array(CommandLine.arguments.dropFirst())
 // `unrevoke --json doctor` 与 `unrevoke doctor --json` 等价；-h/--version 等开头的照旧按第一个参数分派。
 let (command, rest): (String?, [String]) = subcommand(arguments).map { ($0.word, $0.rest) }
     ?? (arguments.first, Array(arguments.dropFirst()))
-if let command, UnrevokeLifecycle.handles([command] + rest) {
-    exit(UnrevokeLifecycle.run([command] + rest, executableURL: URL(fileURLWithPath: executablePath()), defaultsDomain: prefsDomain))
+if let command, command == "manifest" ||
+    registry.mounts.contains(where: { $0.verb == command || $0.aliases.contains(command) }) {
+    exit(registry.run([command] + rest))
 }
 switch command {
 case nil, "-h", "--help", "help":
     print(usage)
     exit(Code.ok)
-case "--version", "-V", "version": versionCommand(rest)
-case "doctor": doctorCommand(rest)
-case "versions": versionsCommand(rest)
-case "patch", "restore": writeCommand(command!, rest)
-case "settings": settingsCommand(rest)
-case "login": loginCommand(rest)
-case "logs": logsCommand(rest)
-case "config": configCommand(rest)
-case "second": secondCommand(rest)
-case "shortcuts": shortcutsCommand(rest)
 default: usageError("未知命令 \(command!)", json: arguments.contains("--json"), help: usage)
 }

@@ -154,7 +154,8 @@ class GuiParityTests(unittest.TestCase):
         self.assertEqual(set(re.findall(r"\.(\w+)", footer)), swift_set("restoreAllowed"))
         recheck_only = one(r"case (\.protected, \.antiRevokeOnly): return nil\n", model, "protected: no blue button").group(1)
         self.assertEqual(set(re.findall(r"\.(\w+)", recheck_only)), swift_set("patchDone"))
-        one(r"case \.protected, \.antiRevokeOnly, \.brokenBundle, \.mixed:\s*Button\(L\.btn_recheck\)", view, "protected recheck")
+        one(r"\[\.protected, \.antiRevokeOnly, \.brokenBundle, \.mixed\]\.contains\(model\.status\?\.overall\)\) \{\s*"
+            r"Button\(L\.btn_recheck\)", view, "protected recheck")
         one(r"if succeeded && status\?\.overall == \.unprotected \{\s*defaults\.set\(false, forKey: Keys\.everProtected\)", model, "restore success")
         self.assertEqual(swift_set("restoreDone"), {"unprotected"})
         one(r"if succeeded && \(status\?\.overall == \.protected \|\| status\?\.overall == \.antiRevokeOnly\) \{\s*defaults\.set\(true, forKey: Keys\.everProtected\)", model, "patch success")
@@ -441,7 +442,8 @@ class DispatcherBehaviourTests(unittest.TestCase):
         main.write_bytes(DISPATCHER.read_bytes())
         sources = [main, ROOT / "cli/UnrevokeLifecycle.swift", ROOT / "cli/WeChatProcessControl.swift"]
         sources += [GUI / name for name in ("ProductLifecycle.swift", "AppConfiguration.swift", "AppLifecycle.swift",
-                    "AppLifecycleUI.swift", "AppLifecycleCLI.swift", "AppShortcuts.swift", "WriteHistory.swift")]
+                    "AppLifecycleUI.swift", "AppLifecycleCLI.swift", "AppShortcuts.swift", "WriteHistory.swift",
+                    "AppCommands.swift")]
         build = subprocess.run(["xcrun", "swiftc", "-o", str(cls.cli), *map(str, sources)], capture_output=True, text=True)
         if build.returncode != 0:
             raise RuntimeError("swiftc failed:\n" + build.stderr[-2000:])
@@ -669,6 +671,17 @@ class DispatcherBehaviourTests(unittest.TestCase):
 
     def help_block(self, top, start, end):
         return one(re.escape(start) + r"[^\n]*\n(.*?)\n" + re.escape(end), top, start).group(1)
+
+    def test_shared_manifest_mounts_keep_legacy_entry_points(self):
+        code, body = self.cli_json("manifest")
+        self.assertEqual((code, body["ok"], body["manifest"]), (0, True, 1))
+        mounts = {item["command"]: item for item in body["commands"] if item.get("mounted")}
+        self.assertEqual(set(mounts), {"doctor", "versions", "patch", "restore", "settings", "login",
+                                       "logs", "config", "second", "shortcuts", "update", "version"})
+        self.assertEqual(mounts["patch"]["kind"], "write")
+        self.assertIn({"name": "补齐", "command": "unrevoke patch"}, body["features"])
+        self.assertEqual(self.cli_json("--version"), self.cli_json("version"))
+        self.assertEqual(self.engine_calls(), [])
 
     def test_top_help_carries_the_agent_contract(self):
         # Read and write commands, --json shapes, the exit-code table and the window-only list all sit in the top help.
