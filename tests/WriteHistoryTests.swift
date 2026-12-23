@@ -67,8 +67,9 @@ struct WriteHistoryTests {
         let defaults = UserDefaults.standard
         defaults.set(app.path, forKey: "weChatPath")
         defaults.set(false, forKey: "autoRepatch")
+        defaults.set(scratch.appendingPathComponent("support").path, forKey: "supportDirectory")
         defer {
-            for key in ["weChatPath", "autoRepatch", "everProtected", "lastBuild", "variant"] {
+            for key in ["weChatPath", "supportDirectory", "autoRepatch", "everProtected", "lastBuild", "variant"] {
                 defaults.removeObject(forKey: key)
             }
         }

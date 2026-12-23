@@ -13,8 +13,11 @@ struct WriteFailureTests {
         let defaults = UserDefaults.standard
         defaults.set(app.path, forKey: "weChatPath")
         defaults.set(false, forKey: "autoRepatch")
+        // The shared write lock lives in the support directory; keep it out of the real one.
+        let support = resources.appendingPathComponent("support")
+        defaults.set(support.path, forKey: "supportDirectory")
         defer {
-            for key in ["weChatPath", "autoRepatch", "lastBuild", "everProtected", "variant"] {
+            for key in ["weChatPath", "supportDirectory", "autoRepatch", "lastBuild", "everProtected", "variant"] {
                 defaults.removeObject(forKey: key)
             }
         }
@@ -346,7 +349,11 @@ struct WriteFailureTests {
         try engine("echo attempt >> \(Engine.shellQuote(attempts.path)); printf '%s' \(Engine.shellQuote(copyDenied)) >&2; exit 1")
         defaults.set(true, forKey: "autoRepatch")
         defaults.set(true, forKey: "everProtected")
-        let automatic = AppModel()
+        // Never ask macOS for notification access or post a real notification from a test.
+        var accessRequests = 0
+        let quiet = SystemNotifications(requestAccess: { accessRequests += 1; return true },
+                                        post: { _ in throw EngineError.launchFailed("fixture: notifications off") })
+        let automatic = AppModel(notifications: quiet)
         await automatic.refresh()
         precondition(automatic.errorMessage == L.err_writePermissionDenied)
         await automatic.refresh()
@@ -358,6 +365,60 @@ struct WriteFailureTests {
         precondition(automatic.status?.overall == .protected && automatic.errorMessage == nil)
         precondition(automatic.lastLog.contains("patched"))
         print("PASS: permission denial pauses background writes; explicit successful retry clears the error")
+
+        // The switch is on by default, so nobody flips it: the first successful patch has to ask for access.
+        for _ in 0..<100 where accessRequests == 0 { try await Task.sleep(nanoseconds: 10_000_000) }
+        precondition(accessRequests == 1)
+        print("PASS: a successful patch asks for notification access while automatic reapply is on")
+
+        // The current engine names the cause ("Write blocked: …"); that is a denial too.
+        try fm.removeItem(at: attempts)
+        try doctor()
+        let blockedOutput = "Error: Nothing was patched.\nWrite blocked: appManagement"
+        try engine("echo attempt >> \(Engine.shellQuote(attempts.path)); printf '%s' \(Engine.shellQuote(blockedOutput)) >&2; exit 1")
+        let blocked = AppModel(notifications: quiet)
+        await blocked.refresh()
+        precondition(blocked.errorMessage == L.err_writeBlocked(["appManagement"]))
+        await blocked.refresh()
+        await blocked.refresh()
+        let blockedAttempts = try String(contentsOf: attempts, encoding: .utf8)
+        precondition(blockedAttempts == "attempt\n", "A named write blocker must pause background writes")
+        for _ in 0..<100 where blocked.notificationIssue == nil { try await Task.sleep(nanoseconds: 10_000_000) }
+        precondition(blocked.diagnosticsReport?.contains("fixture: notifications off") == true)
+        print("PASS: a named write blocker pauses background writes; an undelivered notification reaches the diagnostics")
+
+        // While the confirmed action waits for WeChat to quit, WeChat's own quit event runs a check.
+        // It must not let the automatic patch replace the restore the user asked for.
+        let raced = resources.appendingPathComponent("raced-writes")
+        try doctor("partial", running: true)
+        try engine("echo \"$1\" >> \(Engine.shellQuote(raced.path))")
+        var confirmed = false
+        let racing = AppModel(confirmAction: { _, _, _ in confirmed = true; return true }, notifications: quiet)
+        await racing.refresh()
+        let restoring = Task { await racing.restoreNow() }
+        for _ in 0..<100 where !confirmed { try await Task.sleep(nanoseconds: 10_000_000) }
+        try doctor("partial")
+        await racing.refresh()
+        await restoring.value
+        let racedWrites = try String(contentsOf: raced, encoding: .utf8)
+        precondition(racedWrites == "restore\n", "Unexpected writes: \(racedWrites)")
+        precondition(!racing.isBusy)
+        print("PASS: the wait for WeChat to quit belongs to the confirmed action; no automatic patch slips in")
+
+        // `unrevoke patch|restore` holds the shared lock: a click explains it, a background check stays silent.
+        try fm.removeItem(at: raced)
+        let cliLock = open(support.appendingPathComponent(".cli-write.lock").path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+        precondition(cliLock >= 0 && flock(cliLock, LOCK_EX | LOCK_NB) == 0)
+        await racing.refresh()
+        precondition(racing.errorMessage == nil && !racing.isBusy)
+        await racing.protectNow()
+        precondition(racing.errorMessage == L.err_cliWriting && !racing.isBusy)
+        precondition(!fm.fileExists(atPath: raced.path), "The app wrote while the command line held the lock")
+        close(cliLock)
+        await racing.protectNow()
+        let unlocked = try String(contentsOf: raced, encoding: .utf8)
+        precondition(unlocked == "patch\n" && racing.errorMessage == nil)
+        print("PASS: the app and the command line never write at the same time")
 
         // Periodic checks run the engine only when the WeChat bundle changed on disk.
         defaults.set(false, forKey: "autoRepatch")

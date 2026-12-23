@@ -106,6 +106,8 @@ class GuiParityTests(unittest.TestCase):
         one(r'appendingPathComponent\("Unrevoke", isDirectory: true\)', engine, "support dir")
         one(r'/Library/Application Support/Unrevoke"', SOURCE, "cli support dir")
         one(r'cachedConfigURL: URL \{ supportDirectory\.appendingPathComponent\("config\.json"\)', engine, "cache name")
+        one(r'directory\.appendingPathComponent\("\.cli-write\.lock"\)', engine, "write lock")
+        one(r'open\(supportDir \+ "/\.cli-write\.lock"', SOURCE, "cli write lock")
         one(r'let bundledConfig = resources \+ "/config\.json"', SOURCE, "bundled config")
 
     def test_refresh_rules_match_gui(self):
@@ -1131,6 +1133,8 @@ class DispatcherBehaviourTests(unittest.TestCase):
         holder.stdout.readline()
         code, payload = self.cli_json("patch")
         self.assertEqual((code, payload["reason"]), (75, "busy"))
+        # Copying WeChat while something else is changing it would copy half a write.
+        self.assertEqual(self.cli_json("second", "make")[0], 75)
         # The gating check is read while holding the lock, so a busy run never even ran doctor.
         self.assertEqual(self.engine_calls(), [])
         # --dry-run writes nothing and does not need the lock.

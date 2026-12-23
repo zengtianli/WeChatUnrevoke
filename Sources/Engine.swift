@@ -114,6 +114,27 @@ enum ConfigRefresh: Equatable {
     }
 }
 
+/// 与命令行 `unrevoke patch | restore | second make` 共用的写锁（cli/main.swift 的 lockWrites）：
+/// 两边各起一个引擎同时重签同一个微信会互相删掉签名用的临时文件。对象释放或进程退出即放锁。
+final class WriteLock {
+    private let descriptor: Int32
+    private init(_ descriptor: Int32) { self.descriptor = descriptor }
+    deinit { if descriptor >= 0 { close(descriptor) } }
+
+    /// nil = 命令行正持有。锁文件本身打不开（目录不可写等）时照常放行：命令行拿不到锁就不写，不会撞上。
+    static func acquire() -> WriteLock? {
+        let directory = Engine.supportDirectory
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let descriptor = open(directory.appendingPathComponent(".cli-write.lock").path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+        guard descriptor >= 0 else { return WriteLock(-1) }
+        if flock(descriptor, LOCK_EX | LOCK_NB) != 0 && errno == EWOULDBLOCK {
+            close(descriptor)
+            return nil
+        }
+        return WriteLock(descriptor)
+    }
+}
+
 actor Engine {
     static let wechatBundleID = "com.tencent.xinWeChat"
     static let defaultWeChatPath = "/Applications/WeChat.app"

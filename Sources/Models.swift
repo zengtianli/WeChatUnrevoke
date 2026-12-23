@@ -179,6 +179,7 @@ enum L {
         }
     }
     static var err_wechatStillRunning: String { String(localized: "WeChat has not fully quit yet. Its helper processes linger a few seconds after the main one — wait a moment and try again.") }
+    static var err_cliWriting: String { String(localized: "The unrevoke command line is changing WeChat right now. Try again when it finishes.") }
     static var err_noWeChat: String { String(localized: "No WeChat.app in /Applications. Install WeChat from mac.weixin.qq.com first.") }
 
     // 状态卡

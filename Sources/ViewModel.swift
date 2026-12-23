@@ -47,9 +47,13 @@ final class AppModel: ObservableObject {
     private var restoringPreferences = false
     private let confirmAction: ((String, String, String) -> Bool)?
     private let openURL: (URL) -> Void
+    private let notifications: SystemNotifications
+    /// 最近一次申请授权或发提醒失败的原因，进诊断报告；nil = 没有失败记录。
+    private(set) var notificationIssue: String?
     private var lastWriteError: String?
     private var automaticWriteBlocked = false
     private var writeGeneration = 0
+    private var writeLock: WriteLock?
     private var timer: Timer?
     private var checkedFingerprint: String?
     private var lastFullCheck = Date.distantPast
@@ -67,8 +71,10 @@ final class AppModel: ObservableObject {
 
     init(confirmAction: ((String, String, String) -> Bool)? = nil, readOnly: Bool = false,
          writeHistoryStore: WriteHistoryStore? = WriteHistoryStore.forProductBundle(),
-         openURL: @escaping (URL) -> Void = { NSWorkspace.shared.open($0) }) {
+         openURL: @escaping (URL) -> Void = { NSWorkspace.shared.open($0) },
+         notifications: SystemNotifications = .live) {
         self.confirmAction = confirmAction
+        self.notifications = notifications
         self.openURL = openURL
         self.readOnly = readOnly
         self.writeHistoryStore = readOnly ? nil : writeHistoryStore
@@ -101,6 +107,7 @@ final class AppModel: ObservableObject {
         // 是在拿一个「大多数时候没变化」的更新，换掉整个首屏。
         Task {
             await refresh()
+            requestNotificationPermissionIfGuarding()
             if await updateConfig() == .updated {
                 toast = L.foot_configUpdated
                 await refresh()
@@ -248,6 +255,12 @@ final class AppModel: ObservableObject {
 
         // 够得着就自己打回去：不用密码、微信没开、补丁库认识这个版本。
         if !fresh.needsAdmin && !fresh.running && fresh.configKnown {
+            guard beginWrite(automatic: true) else {
+                // 命令行正在写：这次不插手，下一跳定时检查再看结果。
+                checkedFingerprint = nil
+                return
+            }
+            defer { endWrite() }
             let succeeded = await write(action: "automaticPatch", message: L.flow_resigning) { current in
                 guard !current.needsAdmin else { throw EngineError.launchFailed(L.det_admin) }
                 return try await self.engine.patch(variant: current.onlyVariant ?? self.variant, admin: false)
@@ -328,9 +341,8 @@ final class AppModel: ObservableObject {
             guard confirm(title: L.flow_wechatRunning, body: L.flow_wechatRunningBody,
                           ok: L.btn_quitWeChatAndGo) else { return }
         }
-        // 从替用户退出微信起，到写完重新打开它为止，都算在写：中途退出应用要等到这里走完。
-        WriteActivity.shared.begin()
-        defer { WriteActivity.shared.end() }
+        guard beginWrite() else { return }
+        defer { endWrite() }
         if current.running {
             guard await quitWeChat() else {
                 errorMessage = L.err_wechatStillRunning
@@ -351,6 +363,7 @@ final class AppModel: ObservableObject {
             defaults.set(true, forKey: Keys.everProtected)
             if shouldReopen { await reopenWeChat() }
             toast = shouldReopen ? L.flow_doneProtect : nil
+            requestNotificationPermissionIfGuarding()
         }
     }
 
@@ -360,8 +373,8 @@ final class AppModel: ObservableObject {
         guard confirm(title: L.flow_restoreConfirm,
                       body: current.running ? L.flow_restoreRunningBody : L.flow_restoreBody,
                       ok: current.running ? L.btn_quitAndRestore : L.btn_restore) else { return }
-        WriteActivity.shared.begin()
-        defer { WriteActivity.shared.end() }
+        guard beginWrite() else { return }
+        defer { endWrite() }
         if current.running {
             guard await quitWeChat() else {
                 errorMessage = L.err_wechatStillRunning
@@ -379,20 +392,40 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// 跑一个写动作：置忙 → 执行 → 无论成败都重新体检一次。
-    /// 「重新体检」不能省：失败也可能已经写了一半，界面必须显示真实状态而不是我以为的状态。
-    private func write(action: String, message: String, _ body: @escaping (DoctorStatus) async throws -> String) async -> Bool {
+    /// 占住忙区间。用户确认之后马上占，一直占到写完、复查、重新打开微信为止：
+    /// 等微信退出的那十几秒若不占，微信的退出事件会让后台自动重打抢先写，用户点的那次反而被丢掉。
+    /// 应用自己的退出和更新安装也按这一段等（WriteActivity）。
+    /// 写锁与命令行共用；命令行正在写就不开始，手动操作给出说明，后台的 `automatic` 不出声。
+    private func beginWrite(automatic: Bool = false) -> Bool {
         guard !isBusy else { return false }
+        guard let lock = WriteLock.acquire() else {
+            if !automatic { errorMessage = L.err_cliWriting }
+            return false
+        }
+        writeLock = lock
         isBusy = true
         WriteActivity.shared.begin()
         writeGeneration += 1
+        busyMessage = L.flow_working
+        return true
+    }
+
+    private func endWrite() {
+        writeLock = nil
+        isBusy = false
+        busyMessage = ""
+        WriteActivity.shared.end()   // 最后：等着的退出会在这里接着走
+    }
+
+    /// 在 beginWrite / endWrite 之间跑一个写动作：执行 → 无论成败都重新体检一次。
+    /// 「重新体检」不能省：失败也可能已经写了一半，界面必须显示真实状态而不是我以为的状态。
+    private func write(action: String, message: String, _ body: @escaping (DoctorStatus) async throws -> String) async -> Bool {
         busyMessage = message
         lastWriteError = nil
         automaticWriteBlocked = false
         errorMessage = nil
         lastLog = ""
         var succeeded = false
-        defer { isBusy = false; busyMessage = ""; WriteActivity.shared.end() }
         do {
             let fresh = try await engine.doctor()
             status = fresh
@@ -401,10 +434,12 @@ final class AppModel: ObservableObject {
             succeeded = true
         } catch {
             lastLog = (error as? EngineError)?.diagnosticOutput ?? error.localizedDescription
-            if case EngineError.writePermissionDenied = error {
+            switch error {
+            case EngineError.writePermissionDenied, EngineError.writeBlocked:
                 // Do not retry a denied write on every background check. The
                 // user can retry explicitly after correcting permissions.
                 automaticWriteBlocked = true
+            default: break
             }
             lastWriteError = error.localizedDescription
             errorMessage = lastWriteError
@@ -455,12 +490,11 @@ final class AppModel: ObservableObject {
             guard confirm(title: L.flow_secondCreateConfirm, body: L.flow_secondCreateBody(second.path),
                           ok: L.btn_secondCreate) else { return }
         }
+        guard beginWrite() else { return }
+        defer { endWrite() }
         guard await quitSecondIfRunning() else { return }
-        isBusy = true
-        WriteActivity.shared.begin()
         busyMessage = L.flow_secondMaking
         errorMessage = nil
-        defer { isBusy = false; busyMessage = ""; WriteActivity.shared.end() }
         do {
             lastLog = try await engine.makeSecond()
             lastWriteError = nil
@@ -485,6 +519,8 @@ final class AppModel: ObservableObject {
         guard confirm(title: L.flow_secondRemoveConfirm,
                       body: running ? L.flow_secondRemoveRunningBody(data) : L.flow_secondRemoveBody(data),
                       ok: running ? L.btn_secondQuitAndRemove : L.btn_secondRemove) else { return }
+        guard beginWrite() else { return }
+        defer { endWrite() }
         if running { guard await quitSecond() else { return } }
         guard secondRunningApps().isEmpty else {
             errorMessage = L.err_secondStillRunning
@@ -593,6 +629,9 @@ final class AppModel: ObservableObject {
 
         write history error:
         \(writeHistoryError ?? "(none)")
+
+        notification error:
+        \(notificationIssue ?? "(none)")
         """
     }
 
@@ -615,7 +654,18 @@ final class AppModel: ObservableObject {
     }
 
     private func requestNotificationPermission() async {
-        _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+        do {
+            notificationIssue = try await notifications.requestAccess() ? nil : "notifications are not allowed"
+        } catch {
+            notificationIssue = error.localizedDescription
+        }
+    }
+
+    /// 自动重打缺省就是开的，用户不动开关就走不到 autoRepatch 的 didSet。所以在这台机器上
+    /// 打过补丁、自动重打又开着时补一次申请；系统只在从没问过时弹框，允许或拒绝过都直接返回。
+    private func requestNotificationPermissionIfGuarding() {
+        guard !readOnly, autoRepatch, defaults.bool(forKey: Keys.everProtected) else { return }
+        Task { await requestNotificationPermission() }
     }
 
     private func notifyPatchNeeded(_ status: DoctorStatus) {
@@ -632,8 +682,25 @@ final class AppModel: ObservableObject {
             content.userInfo = target.userInfo
         }
         let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
-        UNUserNotificationCenter.current().add(request)
+        Task {
+            do {
+                try await notifications.post(request)
+                notificationIssue = nil
+            } catch {
+                notificationIssue = error.localizedDescription
+            }
+        }
     }
+}
+
+/// 系统通知的两个动作。测试换成替身，不弹真实的授权框、不发真实的通知。
+struct SystemNotifications {
+    var requestAccess: () async throws -> Bool
+    var post: (UNNotificationRequest) async throws -> Void
+
+    static let live = SystemNotifications(
+        requestAccess: { try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) },
+        post: { try await UNUserNotificationCenter.current().add($0) })
 }
 
 enum ReapplyNotification {
@@ -660,7 +727,7 @@ enum ReapplyNotification {
 
 /// 正在写微信的流程，含写完后的体检、写入记录和重新打开微信。引擎是独立进程，应用退出带不走它，
 /// 后半段却没人做了，所以退出应用要等流程走完（见 UnrevokeAppDelegate.applicationShouldTerminate）。
-/// 流程可以嵌套（开启防撤回里面包着一次写入），最外层结束才算完。
+/// 范围就是 AppModel 的 beginWrite / endWrite 之间。
 @MainActor
 final class WriteActivity: ObservableObject {
     static let shared = WriteActivity()

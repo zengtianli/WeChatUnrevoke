@@ -866,7 +866,8 @@ func verdictAdvice(_ overall: String, action: String) -> String {
 
 var lockDescriptor: Int32 = -1
 
-/// 同一时间只允许一个命令行写入（flock，进程退出自动释放）。界面的「忙」只在它自己进程里，另由 gui_running 挡住。
+/// 同一时间只允许一个写入（flock，进程退出自动释放）。界面写入时拿的是同一把锁（Sources/Engine.swift 的 WriteLock），
+/// 所以持锁期间界面才被打开也不会同时写。
 func lockWrites() -> String? {
     do {
         try fm.createDirectory(atPath: supportDir, withIntermediateDirectories: true)
@@ -956,7 +957,7 @@ func writeCommand(_ action: String, _ args: [String]) -> Never {
     // 以前先体检后拿锁，两条并发的 patch/restore 会都过门，后一条拿着过期判决去写。--dry-run 不写，不拿锁。
     if !dryRun, let problem = lockWrites() {
         if problem == "busy" {
-            finish(false, Code.busy, "refused", "busy", "另一个 unrevoke patch/restore 正在进行，等它结束再试")
+            finish(false, Code.busy, "refused", "busy", "另一个写入（unrevoke 命令或界面）正在进行，等它结束再试")
         }
         finish(false, Code.failed, "failed", "lock", problem)
     }
@@ -1365,6 +1366,10 @@ func secondCommand(_ args: [String]) -> Never {
         if dryRun {
             finish(true, Code.ok, exists ? "would_update" : "would_create", "将执行：wechattweak " + command.joined(separator: " "),
                    ["dry_run": true, "command": [engine] + command].merging(quitReport) { $1 })
+        }
+        if let problem = lockWrites() {
+            finish(false, problem == "busy" ? Code.busy : Code.failed, problem == "busy" ? "refused" : "failed",
+                   problem == "busy" ? "另一个写入（unrevoke 命令或界面）正在进行，等它结束再试" : problem, quitReport)
         }
         stopSecondIfRunning()
         let result = run(engine, command, timeout: 600, environment: engineEnvironment())

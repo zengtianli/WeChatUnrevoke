@@ -24,6 +24,7 @@ struct RecoveryAcceptance {
         let app = resources.appendingPathComponent("WeChat.app")
         try fm.createDirectory(at: app, withIntermediateDirectories: true)
         defaults.set(app.path, forKey: "weChatPath")
+        defaults.set(resources.appendingPathComponent("support").path, forKey: "supportDirectory")
         defaults.set(false, forKey: "autoRepatch")
         defaults.set(false, forKey: "everProtected")
 

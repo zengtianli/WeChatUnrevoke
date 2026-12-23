@@ -2143,6 +2143,23 @@
         }
       }
     },
+    "The unrevoke command line is changing WeChat right now. Try again when it finishes.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The unrevoke command line is changing WeChat right now. Try again when it finishes."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "命令行 unrevoke 正在修改微信，等它结束再试。"
+          }
+        }
+      }
+    },
     "The wechattweak engine is missing from this app bundle — this build is incomplete, please download WeChatUnrevoke again.": {
       "extractionState": "manual",
       "localizations": {
