@@ -26,7 +26,7 @@ WeChatUnrevoke reads your WeChat build and lets you manage patches through a nat
 |---|---|
 | Preserve recalled messages | Keep notice mode retains messages and notices in private chats. Group chats preserve messages without notices. Silent mode suppresses notices. |
 | Understand protection | Separate anti-recall, update-blocking and entitlement details. |
-| Recover after updates | Automatic reapplication only when WeChat is closed, no password is needed, and full protection previously succeeded. |
+| Recover after updates | Keep the WeChatUnrevoke main window open and enable automatic reapplication. It requires a prior successful patch, WeChat to be quit, and no password. Checks and reminders stop when the window closes. |
 | Builds whose updater cannot be blocked | Anti-recall and the update block run independently: anti-recall is still applied, and the reason the update block is missing is shown. |
 | Sign in to a second account | From v1.0.17: Second WeChat makes a copy (`~/Applications/WeChat2.app`) with its own login and chat history and no extra disk use; after a WeChat update, click Update the copy. |
 | Restore or troubleshoot | Restore patch bytes or copy diagnostics with retained engine output and write errors. |
@@ -66,7 +66,7 @@ Releases are ad-hoc signed, **without Apple Developer ID signing or notarization
 xattr -dr com.apple.quarantine /Applications/WeChatUnrevoke.app
 ```
 
-Anti-recall and the update block are independent: if one cannot be applied, the other still is. The App Store edition is updated by the App Store and has no in-app updater to block, and some builds' updaters are not covered yet. The status then reads **Anti-recall is on**, with the reason the update block is missing below it: for the App Store edition, turn off App Store automatic updates; for other builds, turn protection on again after a WeChat update when reminded.
+Anti-recall and the update block are independent: if one cannot be applied, the other still is. The App Store updates its edition directly, and some other builds use updaters the app cannot block yet. The status reads **Anti-recall is on** and shows the reason below it. For the App Store edition, you can turn off automatic updates in the App Store settings. After WeChat updates, open WeChatUnrevoke to check the patch, or keep its main window open with automatic reapplication and notifications enabled so the app can remind you.
 
 If you see **`You don’t have permission to save ... wechat.dylib`**, `Permission denied`, or `Operation not permitted`, the file write was denied, even if the log already says `Matched config: build 269631`. In **System Settings → Privacy & Security → App Management**, allow **WeChatUnrevoke** to modify other apps. Use `+` to add the `WeChatUnrevoke.app` you are running if it is missing. Quit and reopen WeChatUnrevoke, then retry. **Grant it again after every WeChatUnrevoke update**: the app is ad-hoc signed, so macOS ties this permission to the exact version that was granted. After an update the switch may still look enabled while writes are refused; select WeChatUnrevoke, remove it with `−`, then add the current copy with `+`. CLI users should authorize the terminal application that launches the command.
 

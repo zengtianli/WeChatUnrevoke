@@ -16,7 +16,9 @@ import UserNotifications
 
 @MainActor
 final class AppModel: ObservableObject {
+    enum CheckIssue { case missingWeChat, failed }
     @Published private(set) var status: DoctorStatus?
+    @Published private(set) var checkIssue: CheckIssue?
     @Published private(set) var isBusy = false
     @Published private(set) var busyMessage = ""
     @Published private(set) var lastLog = ""
@@ -197,13 +199,14 @@ final class AppModel: ObservableObject {
 
     // MARK: - 只读检查
 
-    func refresh(duringWrite: Bool = false) async {
+    func refresh(duringWrite: Bool = false, reactToChanges: Bool = true) async {
         // Signing temporarily changes entitlements. Background checks must not
         // publish an intermediate bundle state or overwrite the final write check.
         guard !isBusy || duringWrite else { return }
         let generation = writeGeneration
         guard FileManager.default.fileExists(atPath: Engine.weChatPath) else {
             status = nil
+            checkIssue = .missingWeChat
             errorMessage = L.err_noWeChat
             return
         }
@@ -217,10 +220,12 @@ final class AppModel: ObservableObject {
             refreshSecond()
             let previous = status
             status = fresh
+            checkIssue = nil
             errorMessage = lastWriteError
-            await reactToChange(from: previous, to: fresh)
+            if reactToChanges { await reactToChange(from: previous, to: fresh) }
         } catch {
             guard generation == writeGeneration, !isBusy || duringWrite else { return }
+            checkIssue = .failed
             errorMessage = error.localizedDescription
         }
     }
@@ -250,11 +255,11 @@ final class AppModel: ObservableObject {
             if succeeded && (status?.overall == .protected || status?.overall == .antiRevokeOnly) {
                 notify(L.notif_repatched(fresh.build ?? "?"))
             } else {
-                notify(L.notif_needsYou(fresh.build ?? "?"))
+                notifyPatchNeeded(fresh)
             }
         } else if previous?.overall == .protected || previous?.overall == .antiRevokeOnly || knownBuild != fresh.build {
             // 够不着 —— 只说一声，绝不背着人弹授权框或强退微信。
-            notify(L.notif_needsYou(fresh.build ?? "?"))
+            notifyPatchNeeded(fresh)
         }
     }
 
@@ -268,6 +273,7 @@ final class AppModel: ObservableObject {
     /// nil: no button is the default right now (already protected, or a write is in progress).
     var primaryAction: PrimaryAction? {
         guard !isBusy else { return nil }
+        if let checkIssue { return checkIssue == .missingWeChat ? .downloadWeChat : .recheck }
         switch status?.overall {
         case .unprotected: return .protect
         case .partial: return .repair
@@ -279,6 +285,12 @@ final class AppModel: ObservableObject {
 
     /// The patch database is being downloaded: "Check again" is shown but cannot be pressed yet.
     var primaryEnabled: Bool { primaryAction == .recheck ? !updatingConfig : primaryAction != nil }
+
+    var detailsNeedAttention: Bool {
+        if checkIssue != nil || errorMessage != nil { return true }
+        guard let status else { return false }
+        return ![.protected, .antiRevokeOnly].contains(status.overall) || !status.entitlementsOK
+    }
 
     /// The one place both a click on the blue button and the Return key go through.
     /// A held-down Return (key repeat) presses nothing: one press, one action.
@@ -297,12 +309,26 @@ final class AppModel: ObservableObject {
 
     /// 打补丁。微信开着就先问再退，打完原样打开回去。
     /// 防撤回与拦截自动更新由引擎各自独立执行：拦不了更新不影响防撤回，结果看体检。
-    func protectNow() async {
-        guard !isBusy else { return }
+    func protectNow() async { await protectNow(notificationTarget: nil) }
+
+    /// A notification is consent to quit only the exact build and path it described.
+    /// Recheck before acting: old notifications can outlive upgrades or target changes.
+    func reapplyFromNotification(_ target: ReapplyNotification.Target) async {
+        guard !readOnly, !isBusy, target.path == Engine.weChatPath else { return }
+        await refresh(reactToChanges: false)
+        guard checkIssue == nil, target.path == Engine.weChatPath, status?.build == target.build,
+              [.unprotected, .partial].contains(status?.overall) else { return }
+        await protectNow(notificationTarget: target)
+    }
+
+    private func protectNow(notificationTarget: ReapplyNotification.Target?) async {
+        guard !isBusy, !readOnly else { return }
         guard let current = status else { return }
         if current.running {
-            guard confirm(title: L.flow_wechatRunning, body: L.flow_wechatRunningBody,
-                          ok: L.btn_quitWeChatAndGo) else { return }
+            if notificationTarget == nil {
+                guard confirm(title: L.flow_wechatRunning, body: L.flow_wechatRunningBody,
+                              ok: L.btn_quitWeChatAndGo) else { return }
+            }
             guard await quitWeChat() else {
                 errorMessage = L.err_wechatStillRunning
                 return
@@ -310,7 +336,13 @@ final class AppModel: ObservableObject {
         }
         let shouldReopen = current.running
         let succeeded = await write(action: "patch", message: L.flow_resigning) { fresh in
-            try await self.engine.patch(variant: fresh.onlyVariant ?? self.variant, admin: fresh.needsAdmin)
+            if let target = notificationTarget {
+                guard Engine.weChatPath == target.path, fresh.build == target.build,
+                      [.unprotected, .partial].contains(fresh.overall) else {
+                    throw EngineError.launchFailed(L.st_checkFailed)
+                }
+            }
+            return try await self.engine.patch(variant: fresh.onlyVariant ?? self.variant, admin: fresh.needsAdmin)
         }
         if succeeded && (status?.overall == .protected || status?.overall == .antiRevokeOnly) {
             defaults.set(true, forKey: Keys.everProtected)
@@ -320,12 +352,12 @@ final class AppModel: ObservableObject {
     }
 
     func restoreNow() async {
-        guard !isBusy else { return }
+        guard !isBusy, !readOnly else { return }
         guard let current = status else { return }
-        guard confirm(title: L.flow_restoreConfirm, body: L.flow_restoreBody, ok: L.btn_restore) else { return }
+        guard confirm(title: L.flow_restoreConfirm,
+                      body: current.running ? L.flow_restoreRunningBody : L.flow_restoreBody,
+                      ok: current.running ? L.btn_quitAndRestore : L.btn_restore) else { return }
         if current.running {
-            guard confirm(title: L.flow_wechatRunning, body: L.flow_wechatRunningBody,
-                          ok: L.btn_quitWeChatAndGo) else { return }
             guard await quitWeChat() else {
                 errorMessage = L.err_wechatStillRunning
                 return
@@ -441,9 +473,16 @@ final class AppModel: ObservableObject {
     /// 副本进废纸篓；聊天记录在包外，不动。
     func removeSecondWeChat() async {
         guard !isBusy, !readOnly, second.exists else { return }
-        guard confirm(title: L.flow_secondRemoveConfirm, body: L.flow_secondRemoveBody(Engine.secondDataPath),
-                      ok: L.btn_secondRemove) else { return }
-        guard await quitSecondIfRunning() else { return }
+        let running = !secondRunningApps().isEmpty
+        let data = Engine.secondDataPath
+        guard confirm(title: L.flow_secondRemoveConfirm,
+                      body: running ? L.flow_secondRemoveRunningBody(data) : L.flow_secondRemoveBody(data),
+                      ok: running ? L.btn_secondQuitAndRemove : L.btn_secondRemove) else { return }
+        if running { guard await quitSecond() else { return } }
+        guard secondRunningApps().isEmpty else {
+            errorMessage = L.err_secondStillRunning
+            return
+        }
         do {
             try FileManager.default.trashItem(at: URL(fileURLWithPath: second.path), resultingItemURL: nil)
             toast = L.flow_secondRemoved
@@ -462,6 +501,10 @@ final class AppModel: ObservableObject {
     private func quitSecondIfRunning() async -> Bool {
         guard !secondRunningApps().isEmpty else { return true }
         guard confirm(title: L.flow_secondRunning, body: L.flow_secondRunningBody, ok: L.btn_secondQuitAndGo) else { return false }
+        return await quitSecond()
+    }
+
+    private func quitSecond() async -> Bool {
         secondRunningApps().forEach { _ = $0.terminate() }
         for _ in 0..<20 {
             try? await Task.sleep(nanoseconds: 1_000_000_000)
@@ -478,7 +521,9 @@ final class AppModel: ObservableObject {
     // MARK: - 微信进程
 
     private func quitWeChat() async -> Bool {
+        let target = URL(fileURLWithPath: Engine.weChatPath).resolvingSymlinksInPath().standardizedFileURL
         let apps = NSRunningApplication.runningApplications(withBundleIdentifier: Engine.wechatBundleID)
+            .filter { $0.bundleURL?.resolvingSymlinksInPath().standardizedFileURL == target }
         apps.forEach { _ = $0.terminate() }
         // 主进程退出后，辅助进程还会活几秒；引擎的 pgrep 看的是整个 Contents/MacOS/，
         // 所以这里必须等到引擎也认为它没在跑，而不是等 NSRunningApplication 变空。
@@ -499,11 +544,9 @@ final class AppModel: ObservableObject {
 
     // MARK: - 杂项
 
-    var diagnosticsReport: String? {
-        guard let s = status else { return nil }
+    private var doctorReport: String {
+        guard let s = status else { return "overall        : unavailable" }
         return """
-        WeChatUnrevoke diagnostics
-        app version    : \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown"))
         overall        : \(s.overall.rawValue)
         build          : \(s.build ?? "unknown")
         full version   : \(s.fullVersion ?? "unknown")
@@ -512,8 +555,6 @@ final class AppModel: ObservableObject {
         host arch      : \(s.hostArch ?? "unknown")  arch supported: \(s.archSupported)
         write blockers : \(s.writeBlockers.isEmpty ? "none" : s.writeBlockers.joined(separator: ", "))
         config known   : \(s.configKnown)  targets: \(s.configTargets.joined(separator: ", "))
-        config in use  : \(Engine.activeConfigSummary(build: s.build))
-        config refresh : \(configRefresh.map { $0.diagnostic + (lastConfigAttempt.map { " at " + ISO8601DateFormatter().string(from: $0) } ?? "") } ?? "not attempted")
         sip            : \(s.sip)
         running        : \(s.running)
         writable       : \(s.writable)
@@ -523,6 +564,18 @@ final class AppModel: ObservableObject {
         update block   : \(s.updateBlock ?? "n/a") [\(s.updateSource)]
         verdict        :
         \(s.verdict.map { "  - " + $0 }.joined(separator: "\n"))
+        """
+    }
+
+    var diagnosticsReport: String? {
+        """
+        WeChatUnrevoke diagnostics
+        app version    : \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown"))
+        WeChat path    : \(Engine.weChatPath)
+        current error  : \(errorMessage ?? "(none)")
+        \(doctorReport)
+        config in use  : \(Engine.activeConfigSummary(build: status?.build))
+        config refresh : \(configRefresh.map { $0.diagnostic + (lastConfigAttempt.map { " at " + ISO8601DateFormatter().string(from: $0) } ?? "") } ?? "not attempted")
 
         last engine log:
         \(lastLog.isEmpty ? "(none)" : lastLog)
@@ -551,12 +604,43 @@ final class AppModel: ObservableObject {
         _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
     }
 
-    private func notify(_ body: String) {
+    private func notifyPatchNeeded(_ status: DoctorStatus) {
+        let target = status.build.map { ReapplyNotification.Target(build: $0, path: Engine.weChatPath) }
+        notify(L.notif_needsYou(status.build ?? "?"), target: target)
+    }
+
+    private func notify(_ body: String, target: ReapplyNotification.Target? = nil) {
         let content = UNMutableNotificationContent()
         content.title = "WeChatUnrevoke"
         content.body = body
+        if let target {
+            content.categoryIdentifier = ReapplyNotification.categoryID
+            content.userInfo = target.userInfo
+        }
         let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
         UNUserNotificationCenter.current().add(request)
+    }
+}
+
+enum ReapplyNotification {
+    static let categoryID = "weChatPatchNeeded"
+    static let actionID = "reapplyProtection"
+    static let requested = Notification.Name("WeChatUnrevokeReapplyRequested")
+    @MainActor static var pending: Target?
+
+    struct Target: Equatable {
+        let build: String
+        let path: String
+
+        var userInfo: [AnyHashable: Any] { ["build": build, "path": path] }
+        init(build: String, path: String) { self.build = build; self.path = path }
+
+        init?(action: String, category: String, userInfo: [AnyHashable: Any]) {
+            guard action == ReapplyNotification.actionID, category == ReapplyNotification.categoryID,
+                  let build = userInfo["build"] as? String, !build.isEmpty,
+                  let path = userInfo["path"] as? String, !path.isEmpty else { return nil }
+            self.init(build: build, path: path)
+        }
     }
 }
 

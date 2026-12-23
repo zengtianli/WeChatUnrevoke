@@ -8,6 +8,10 @@
 
 **English**: Keep the message. Even after recall. WeChatUnrevoke is a free, native Mac app for checking, applying and restoring WeChat anti-recall patches, with keep-notice and silent modes and detailed diagnostics.
 
+自动重打与补丁丢失提醒依赖打开的 WeChatUnrevoke 主窗口。关窗后停止检查，微信更新后可重新打开应用检查。
+
+Automatic reapplication and patch-loss reminders require the WeChatUnrevoke main window to stay open. Reopen it after a WeChat update to check the patch.
+
 | 素材 / Asset | 链接 / Link |
 |---|---|
 | 1024px 图标 | [PNG](../icon/AppIcon.png) · [来源](../icon/provenance.json) |

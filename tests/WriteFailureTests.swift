@@ -383,5 +383,21 @@ struct WriteFailureTests {
         await idle.periodicCheck()
         precondition(runs() == 2)
         print("PASS: periodic check skips the engine until the WeChat bundle changes")
+
+        let notificationWrites = resources.appendingPathComponent("notification-writes")
+        try engine("""
+        echo attempt >> \(Engine.shellQuote(notificationWrites.path))
+        /bin/cp \(Engine.shellQuote(protected.path)) \(Engine.shellQuote(fixture.path))
+        """)
+        let notified = AppModel(confirmAction: { _, _, _ in preconditionFailure("Unexpected confirmation") })
+        await notified.reapplyFromNotification(.init(build: "old-build", path: app.path))
+        precondition(!fm.fileExists(atPath: notificationWrites.path))
+        let current = ReapplyNotification.Target(build: "269136", path: app.path)
+        await notified.reapplyFromNotification(current)
+        precondition(notified.status?.overall == .protected)
+        await notified.reapplyFromNotification(current)
+        let notificationAttempts = try String(contentsOf: notificationWrites, encoding: .utf8)
+        precondition(notificationAttempts == "attempt\n")
+        print("PASS: a current reapply notification reaches the fixture write once")
     }
 }

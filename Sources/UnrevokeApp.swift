@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import UserNotifications
 
 // =============================================================================
 // Unrevoke — 给 macOS 微信打防撤回补丁的图形界面
@@ -73,9 +74,20 @@ enum UnrevokeQuietMeasure {
 /// SwiftUI constructs App before NSApp exists on macOS 15. Install AppKit UI
 /// only after launch; App.init must remain safe with NSApp == nil.
 @MainActor
-final class UnrevokeAppDelegate: NSObject, NSApplicationDelegate {
+final class UnrevokeAppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
+    var showMainWindow: (() -> Void)?
+
     func applicationWillFinishLaunching(_ notification: Notification) {
         LaneSignal.enterQuietIfAsked()
+        guard !LaneSignal.quiet else { return }
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
+        let action = UNNotificationAction(identifier: ReapplyNotification.actionID,
+                                          title: L.notif_reapply, options: [.foreground])
+        center.setNotificationCategories([
+            UNNotificationCategory(identifier: ReapplyNotification.categoryID, actions: [action],
+                                   intentIdentifiers: [], options: [])
+        ])
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -86,23 +98,57 @@ final class UnrevokeAppDelegate: NSObject, NSApplicationDelegate {
         AppLifecycleUI.install(name: ProductLifecycle.name, configuration: configuration,
                                updateSource: ProductLifecycle.updateSource())
     }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                            didReceive response: UNNotificationResponse) async {
+        let content = response.notification.request.content
+        let target = ReapplyNotification.Target(action: response.actionIdentifier, category: content.categoryIdentifier,
+                                                userInfo: content.userInfo)
+        guard target != nil || response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
+        await MainActor.run {
+            ReapplyNotification.pending = target
+            showMainWindow?()
+            if #available(macOS 14.0, *) { NSApp.activate() }
+            else { NSApp.activate(ignoringOtherApps: true) }
+            NotificationCenter.default.post(name: ReapplyNotification.requested, object: nil)
+        }
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                            willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        [.banner, .list]
+    }
 }
 
 struct UnrevokeApp: App {
     @NSApplicationDelegateAdaptor(UnrevokeAppDelegate.self) private var delegate
 
     var body: some Scene {
-        WindowGroup {
+        Window("WeChatUnrevoke", id: "main") {
             if LaneSignal.quiet {
                 QuietDoctorScreen()
             } else {
-                ContentView()
+                MainWindow(delegate: delegate)
             }
         }
         .defaultSize(width: 620, height: 720)
         .windowResizability(.contentMinSize)
         .commands {
             CommandGroup(replacing: .newItem) {}
+        }
+    }
+}
+
+private struct MainWindow: View {
+    let delegate: UnrevokeAppDelegate
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        ContentView().onAppear {
+            let action = openWindow
+            delegate.showMainWindow = { action(id: "main") }
         }
     }
 }

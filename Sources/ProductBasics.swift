@@ -46,6 +46,7 @@ final class ProductSettings: NSObject {
     /// The system's login item: the same object the main window's switch reads and writes.
     let login: LoginItem
     let variant = NSPopUpButton()
+    let variantStatus = AppLifecycleUI.detailLabel(L.variant_preferenceNote)
     let autoRepatch = NSSwitch()
     let launchAtLogin = NSSwitch()
     let loginStatus = AppLifecycleUI.detailLabel()
@@ -119,6 +120,11 @@ final class ProductSettings: NSObject {
             shortcutChoice.selectItem(at: index)
         } else { shortcutChoice.select(nil) }
         shortcutStatus.stringValue = shortcuts.displayText
+    }
+
+    func showActiveVariant(_ active: PatchVariant?) {
+        variantStatus.stringValue = active.map { L.variant_active(L.variant_name($0)) + "\n" } ?? ""
+        variantStatus.stringValue += L.variant_preferenceNote
     }
 
     /// The shared settings window owns layout and export. Attach this product's importer to
@@ -222,9 +228,9 @@ final class ProductSettings: NSObject {
 
     func groups() -> [NSView] {
         [AppLifecycleUI.group(String(localized: "Protection preferences"), rows: [
-            AppLifecycleUI.row(String(localized: "Recall notice"), accessory: variant),
+            AppLifecycleUI.row(String(localized: "Recall notice"), detail: variantStatus, accessory: variant),
             AppLifecycleUI.row(String(localized: "Reapply after updates"),
-                detail: AppLifecycleUI.detailLabel(String(localized: "Requires no password, WeChat closed and prior protection. Restoring settings does not authorize patching.")), accessory: autoRepatch),
+                detail: AppLifecycleUI.detailLabel(L.guard_note), accessory: autoRepatch),
             AppLifecycleUI.row(L.guard_launchAtLogin, detail: loginStatus, accessory: loginControls)]),
          AppLifecycleUI.group(String(localized: "Application shortcuts"), rows: [
             AppLifecycleUI.row(String(localized: "Enable refresh shortcut"), detail: shortcutStatus, accessory: shortcutEnabled),

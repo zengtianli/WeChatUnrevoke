@@ -189,7 +189,10 @@ enum L {
     static var st_partial: String { String(localized: "Partially protected") }
     static var st_partialSub: String { String(localized: "One of anti-recall and the update block is still missing. Use the button below to add it.") }
     static var st_antiRevokeOnlySubAppStore: String { String(localized: "This is the App Store edition: the App Store updates it, so there is no in-app updater to block. Turn off App Store automatic updates to keep the patch.") }
-    static var st_antiRevokeOnlySubUnavailable: String { String(localized: "This WeChat build's auto-updater can't be blocked yet (its patch points aren't covered). Anti-recall is unaffected; after a WeChat update the patch is gone and this app will remind you to turn it on again.") }
+    static var st_antiRevokeOnlySubUnavailable: String { String(localized: "This build’s auto-updater can’t be blocked. Anti-recall is on. Keep this window open and enable reapplication after updates to check for patch loss.") }
+    static var st_missing: String { String(localized: "WeChat not found") }
+    static var st_checkFailed: String { String(localized: "Couldn’t check WeChat") }
+    static var st_checking: String { String(localized: "Checking WeChat…") }
     static var st_unsupported: String { String(localized: "This WeChat build isn't covered yet") }
     static func st_unsupportedSub(_ build: String) -> String { String(localized: "The patch configuration does not yet support build \(build). Configuration updates arrive online; new engine rules may require a WeChatUnrevoke update.") }
     static func st_unsupportedArchSub(_ build: String, _ arch: String) -> String { String(localized: "The patch configuration has build \(build), but only for the other processor architecture. On this Mac WeChat runs \(arch) code, so applying those points would change nothing — the switch is not offered. Points for this architecture arrive with online configuration updates once they are covered.") }
@@ -208,6 +211,7 @@ enum L {
     static var btn_copyReport: String { String(localized: "Copy diagnostics") }
     static var btn_copied: String { String(localized: "Copied") }
     static var btn_quitWeChatAndGo: String { String(localized: "Quit WeChat and continue") }
+    static var btn_quitAndRestore: String { String(localized: "Quit WeChat and restore") }
     static var btn_cancel: String { String(localized: "Cancel") }
 
     // 流程
@@ -219,6 +223,7 @@ enum L {
     static var flow_doneRestore: String { String(localized: "Restored to stock. WeChat's auto-updater is live again.") }
     static var flow_restoreConfirm: String { String(localized: "Restore WeChat to stock?") }
     static var flow_restoreBody: String { String(localized: "Every patch point is written back to its original bytes and the bundle is re-signed. Anti-recall stops working and WeChat's auto-updater comes back.") }
+    static var flow_restoreRunningBody: String { String(localized: "WeChat will quit and reopen after restoration. Anti-recall will stop working and any blocked automatic updates will be enabled again.") }
 
     // 第二个微信
     static var second_title: String { String(localized: "Second WeChat") }
@@ -231,6 +236,7 @@ enum L {
     static var btn_secondOpen: String { String(localized: "Open") }
     static var btn_secondRemove: String { String(localized: "Remove…") }
     static var btn_secondQuitAndGo: String { String(localized: "Quit the second WeChat and continue") }
+    static var btn_secondQuitAndRemove: String { String(localized: "Quit and remove the second WeChat") }
     static var flow_secondCreateConfirm: String { String(localized: "Create a second WeChat?") }
     static func flow_secondCreateBody(_ path: String) -> String { String(localized: "A copy of WeChat is placed at \(path). It signs in separately and keeps its own chat history. It will ask once for Screen Recording, Microphone and Camera when it first needs them.\n\nWhether signing in to several accounts at once is acceptable under WeChat's rules is your call.") }
     static var flow_secondRunning: String { String(localized: "The second WeChat is running") }
@@ -239,18 +245,20 @@ enum L {
     static var flow_secondDone: String { String(localized: "The second WeChat is ready.") }
     static var flow_secondRemoveConfirm: String { String(localized: "Remove the second WeChat?") }
     static func flow_secondRemoveBody(_ data: String) -> String { String(localized: "The copy is moved to the Trash. Its chat history stays in \(data); delete that folder yourself if you no longer need it.") }
+    static func flow_secondRemoveRunningBody(_ data: String) -> String { String(localized: "The second WeChat will quit and move to the Trash. Its chat history stays in \(data).") }
     static var flow_secondRemoved: String { String(localized: "Moved to the Trash. Its chat history was kept.") }
     static var err_secondStillRunning: String { String(localized: "The second WeChat did not quit. Quit it yourself, then try again.") }
 
     // 守护
     static var guard_title: String { String(localized: "Re-apply automatically after a WeChat update") }
-    static var guard_note: String { String(localized: "Updates can remove patches. Reapply only after full protection previously succeeded, with WeChat closed and no password needed. Otherwise, only notify.") }
+    static var guard_note: String { String(localized: "Checks stop when the main window closes. While it’s open, automatic reapplication requires a prior successful patch, WeChat to be quit, and no password. If you need to intervene, the app can notify you.") }
     static var guard_launchAtLogin: String { String(localized: "Launch at login") }
     static var guard_loginNeedsApproval: String { String(localized: "Registered, but macOS has not allowed it yet. Turn on WeChatUnrevoke in System Settings → General → Login Items.") }
     static var btn_openLoginItems: String { String(localized: "Open Login Items…") }
     static func guard_loginFailed(_ reason: String) -> String { String(localized: "The login item was not changed: \(reason)") }
     static func notif_repatched(_ build: String) -> String { String(localized: "WeChat updated to \(build); the anti-recall patch has been re-applied automatically.") }
-    static func notif_needsYou(_ build: String) -> String { String(localized: "WeChat updated to \(build) and the patch is gone. Open WeChatUnrevoke and click once to put it back.") }
+    static func notif_needsYou(_ build: String) -> String { String(localized: "WeChat build \(build) needs attention. Choose Reapply Protection to quit WeChat if needed and restore protection. macOS may ask for your password.") }
+    static var notif_reapply: String { String(localized: "Reapply Protection") }
 
     // 变体
     static var variant_title: String { String(localized: "Anti-recall style") }
@@ -259,9 +267,15 @@ enum L {
     static var variant_keeptipNote: String { String(localized: "The message stays and one-to-one chats still show \"X recalled a message\" — you see both what was recalled and that it was. Group chats keep the message but show no tip.") }
     static var variant_silent: String { String(localized: "Silent") }
     static var variant_silentNote: String { String(localized: "The message stays and no recall tip is shown at all.") }
+    static var variant_preferenceNote: String { String(localized: "This choice applies the next time a patch is installed.") }
+    static func variant_active(_ name: String) -> String { String(localized: "Currently active: \(name)") }
+    static func variant_name(_ variant: PatchVariant) -> String {
+        variant == .keeptip ? String(localized: "Keep recall notice") : variant_silent
+    }
 
     // 详情
     static var det_build: String { String(localized: "WeChat version") }
+    static var det_path: String { String(localized: "WeChat location") }
     static var det_channel: String { String(localized: "Install channel") }
     static var det_unknown: String { String(localized: "Unknown (not supplied by older engines)") }
     static var det_arch: String { String(localized: "Architecture") }

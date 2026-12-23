@@ -12,7 +12,8 @@ struct ContentView: View {
     @StateObject private var model: AppModel
     /// The system's login item, shared with the copy of this switch in Settings.
     @ObservedObject private var login: LoginItem
-    @State private var showDetails = false
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var detailsOverride: Bool?
     private let automaticallyStart: Bool
 
     init() {
@@ -27,13 +28,18 @@ struct ContentView: View {
         _model = StateObject(wrappedValue: model)
         self.login = login ?? .detached
         self.automaticallyStart = automaticallyStart
-        _showDetails = State(initialValue: showDetails)
+        _detailsOverride = State(initialValue: showDetails ? true : nil)
     }
 
     func refresh() async { await model.refresh() }
     /// The recheck button and ⌘R: also re-download the patch database while the build is unsupported.
     func recheck() async { await model.recheck() }
     func close() { model.stop() }
+
+    private var showDetails: Binding<Bool> {
+        Binding(get: { detailsOverride ?? model.detailsNeedAttention },
+                set: { detailsOverride = $0 })
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -72,7 +78,17 @@ struct ContentView: View {
         }
         .frame(minWidth: 560, minHeight: 520)
         .task { if automaticallyStart { model.start(); login.refresh() } }
-        .onDisappear { close() }
+        .onDisappear {
+            close()
+            if automaticallyStart { ProductSettings.current?.showActiveVariant(nil) }
+        }
+        .onChange(of: model.status) { status in
+            if automaticallyStart { ProductSettings.current?.showActiveVariant(status?.activeVariant) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: ReapplyNotification.requested)) { _ in
+            if automaticallyStart { handleReapplyNotification() }
+        }
+        .onAppear { if automaticallyStart { handleReapplyNotification() } }
         .onReceive(NotificationCenter.default.publisher(for: .consoleRefresh)) { _ in
             Task { await recheck() }
         }
@@ -87,6 +103,12 @@ struct ContentView: View {
         .animation(.easeInOut(duration: 0.18), value: model.status)
     }
 
+    private func handleReapplyNotification() {
+        guard let target = ReapplyNotification.pending else { return }
+        ReapplyNotification.pending = nil
+        Task { await model.reapplyFromNotification(target) }
+    }
+
     // MARK: - 状态卡
 
     private var statusCard: some View {
@@ -96,8 +118,10 @@ struct ContentView: View {
                 .foregroundStyle(look.tint)
                 .frame(width: 46)
             VStack(alignment: .leading, spacing: 6) {
-                Text(look.title).font(.title2.weight(.semibold))
-                Text(look.subtitle).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(look.title).font(.title2.weight(.semibold)).foregroundStyle(statusTitleColor)
+                if !look.subtitle.isEmpty {
+                    Text(look.subtitle).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
                 if let status = model.status {
                     Text("\(L.det_build) \(status.fullVersion ?? status.shortVersion ?? status.build ?? "?")")
                         .font(.caption).foregroundStyle(.tertiary).padding(.top, 2)
@@ -108,7 +132,6 @@ struct ContentView: View {
         }
         .padding(20)
         .background(look.tint.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(look.tint.opacity(0.22)))
     }
 
     private var actionRow: some View {
@@ -126,16 +149,12 @@ struct ContentView: View {
                         .keyboardShortcut(.defaultAction)
                         .disabled(!model.primaryEnabled)
                 }
-                switch model.status?.overall {
-                case .protected, .antiRevokeOnly, .brokenBundle, .mixed:
+                if model.checkIssue == .missingWeChat ||
+                    (model.checkIssue == nil && [.protected, .antiRevokeOnly, .brokenBundle, .mixed].contains(model.status?.overall)) {
                     Button(L.btn_recheck) { Task { await refresh() } }.controlSize(.large)
-                case .unsupportedBuild, .none:
-                    if model.updatingConfig {
-                        ProgressView().controlSize(.small)
-                        Text(L.flow_updatingConfig).font(.callout).foregroundStyle(.secondary)
-                    }
-                case .unprotected, .partial:
-                    EmptyView()
+                } else if model.updatingConfig {
+                    ProgressView().controlSize(.small)
+                    Text(L.flow_updatingConfig).font(.callout).foregroundStyle(.secondary)
                 }
                 if model.status?.needsAdmin == true {
                     Label(L.det_admin, systemImage: "lock")
@@ -160,9 +179,31 @@ struct ContentView: View {
         return event.isARepeat
     }
 
-    private struct Look { let symbol: String; let tint: Color; let title: String; let subtitle: String }
+    private struct Look {
+        let symbol: String
+        let tint: Color
+        let title: String
+        let subtitle: String
+
+    }
+
+    private var statusTitleColor: Color {
+        switch (look.tint, colorScheme) {
+        case (.green, .light): return Color(red: 0.10, green: 0.37, blue: 0.21)
+        case (.orange, .light): return Color(red: 0.47, green: 0.27, blue: 0.06)
+        case (.red, .light): return Color(red: 0.60, green: 0.16, blue: 0.16)
+        case (.secondary, _): return .primary
+        default: return look.tint
+        }
+    }
 
     private var look: Look {
+        if model.checkIssue == .missingWeChat {
+            return Look(symbol: "exclamationmark.circle", tint: .orange, title: L.st_missing, subtitle: "")
+        }
+        if model.checkIssue == .failed {
+            return Look(symbol: "xmark.octagon.fill", tint: .red, title: L.st_checkFailed, subtitle: "")
+        }
         switch model.status?.overall {
         case .protected:
             return Look(symbol: "checkmark.shield.fill", tint: .green, title: L.st_protected, subtitle: L.st_protectedSub)
@@ -172,7 +213,7 @@ struct ContentView: View {
         case .partial:
             return Look(symbol: "exclamationmark.shield.fill", tint: .orange, title: L.st_partial, subtitle: L.st_partialSub)
         case .unprotected:
-            return Look(symbol: "shield", tint: .accentColor, title: L.st_unprotected, subtitle: L.st_unprotectedSub)
+            return Look(symbol: "shield", tint: .orange, title: L.st_unprotected, subtitle: L.st_unprotectedSub)
         case .unsupportedBuild:
             let build = model.status?.build ?? "?"
             let sub = model.status?.archSupported == false
@@ -184,18 +225,18 @@ struct ContentView: View {
         case .mixed:
             return Look(symbol: "questionmark.diamond.fill", tint: .orange, title: L.st_mixed, subtitle: L.st_mixedSub)
         case .none:
-            return Look(symbol: "hourglass", tint: .secondary, title: L.flow_working, subtitle: "")
+            return Look(symbol: "hourglass", tint: .secondary, title: L.st_checking, subtitle: "")
         }
     }
 
     private func errorBox(_ text: String) -> some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
             Text(text).font(.callout).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
         .padding(12)
-        .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
+        .background(Color.red.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
     }
 
     // MARK: - 变体
@@ -225,6 +266,13 @@ struct ContentView: View {
                 .accessibilityIdentifier("protection.variant")
                 Text(model.variant == .keeptip ? L.variant_keeptipNote : L.variant_silentNote)
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if let active = model.status?.activeVariant {
+                    Text(L.variant_active(L.variant_name(active))).font(.caption.weight(.medium))
+                    if active != model.variant {
+                        Text(L.variant_preferenceNote)
+                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
             }
         }
     }
@@ -232,7 +280,7 @@ struct ContentView: View {
     // MARK: - 详情
 
     private var detailsSection: some View {
-        DisclosureGroup(isExpanded: $showDetails) {
+        DisclosureGroup(isExpanded: showDetails) {
             VStack(spacing: 0) {
                 ForEach(detailRows, id: \.0) { row in
                     HStack {
@@ -253,7 +301,9 @@ struct ContentView: View {
     }
 
     private var detailRows: [(String, String)] {
-        guard let s = model.status else { return [] }
+        guard let s = model.status else {
+            return [(L.det_path, Engine.weChatPath)]
+        }
         func patchState(_ raw: String?) -> String {
             switch raw {
             case "patched": return L.det_on
@@ -627,6 +677,35 @@ enum NativeUISelfTest {
         try await settle { fresh.status != nil }
         checks["return_checks_again_before_the_first_result"] = handledUnchecked && uncheckedAction == .recheck
             && fresh.status?.overall == .protected
+
+        let unchecked = AppModel(readOnly: true)
+        try state("failure")
+        await unchecked.refresh()
+        checks["first_check_failure_can_retry_and_report"] = unchecked.checkIssue == .failed
+            && unchecked.primaryAction == .recheck && unchecked.detailsNeedAttention
+            && unchecked.diagnosticsReport?.contains("UI fixture read failed") == true
+            && unchecked.diagnosticsReport?.contains(expectedPath) == true
+        let missing = fixture.appendingPathComponent("WeChat.app")
+        let moved = fixture.appendingPathComponent("WeChat-hidden.app")
+        try FileManager.default.moveItem(at: missing, to: moved)
+        await unchecked.refresh()
+        checks["missing_wechat_offers_download_and_diagnostics"] = unchecked.checkIssue == .missingWeChat
+            && unchecked.primaryAction == .downloadWeChat && unchecked.detailsNeedAttention
+            && unchecked.diagnosticsReport?.contains("overall        : unavailable") == true
+        try FileManager.default.moveItem(at: moved, to: missing)
+        let target = ReapplyNotification.Target(build: "90001", path: expectedPath)
+        checks["notification_reapply_requires_explicit_action_and_matching_category"] =
+            ReapplyNotification.Target(action: ReapplyNotification.actionID, category: ReapplyNotification.categoryID,
+                                       userInfo: target.userInfo) == target
+            && ReapplyNotification.Target(action: "default", category: ReapplyNotification.categoryID,
+                                          userInfo: target.userInfo) == nil
+        try await show("unprotectedRunning")
+        let beforeRestore = confirms.count
+        await model.restoreNow()
+        checks["running_restore_asks_once_with_quit_and_restore"] = confirms.count == beforeRestore + 1
+            && confirms.last == L.btn_quitAndRestore
+        await model.reapplyFromNotification(.init(build: "older-build", path: expectedPath))
+        checks["stale_notification_cannot_start_a_write"] = confirms.count == beforeRestore + 1 && model.lastLog.isEmpty
 
         // ── "Launch at login" shows what the system reports ───────────────────────────
         try await show("protected")
