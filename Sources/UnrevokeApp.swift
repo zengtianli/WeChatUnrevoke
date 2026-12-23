@@ -76,6 +76,7 @@ enum UnrevokeQuietMeasure {
 @MainActor
 final class UnrevokeAppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     var showMainWindow: (() -> Void)?
+    private var owesTerminateReply = false
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         LaneSignal.enterQuietIfAsked()
@@ -97,9 +98,24 @@ final class UnrevokeAppDelegate: NSObject, NSApplicationDelegate, UNUserNotifica
         LoginItem.shared.follow()
         AppLifecycleUI.install(name: ProductLifecycle.name, configuration: configuration,
                                updateSource: ProductLifecycle.updateSource())
+        AppLifecycleUI.shared.canInstallUpdate = { !WriteActivity.shared.isRunning }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    /// A write in progress finishes first: its engine would go on alone, with no check, record or reopened WeChat after it.
+    /// A quit sent by the system (log out, the Dock) is held open so that a log out waits instead of being cancelled. ⌘Q is
+    /// declined and asked again afterwards: holding it open blocks the main queue when `terminate` was called from there,
+    /// and the write needs that queue to finish.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard WriteActivity.shared.isRunning else { return .terminateNow }
+        if NSAppleEventManager.shared().currentAppleEvent != nil { owesTerminateReply = true }
+        let owesReply = owesTerminateReply
+        WriteActivity.shared.quitWhenDone {
+            if owesReply { sender.reply(toApplicationShouldTerminate: true) } else { sender.terminate(nil) }
+        }
+        return owesReply ? .terminateLater : .terminateCancel
+    }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                             didReceive response: UNNotificationResponse) async {

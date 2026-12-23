@@ -253,8 +253,15 @@ struct WriteFailureTests {
         precondition(fm.fileExists(atPath: marker.path) && signing.isBusy)
         await signing.refresh()
         precondition(signing.status?.overall == .unprotected)
+        // A quit asked for now runs only after the write, its final check and everything behind it.
+        var atQuit: (overall: DoctorStatus.Overall?, busy: Bool)?
+        precondition(WriteActivity.shared.isRunning)
+        WriteActivity.shared.quitWhenDone { atQuit = (signing.status?.overall, signing.isBusy) }
+        precondition(WriteActivity.shared.quitPending && atQuit == nil)
         await writing.value
         precondition(signing.status?.overall == .protected && !signing.isBusy)
+        precondition(atQuit?.overall == .protected && atQuit?.busy == false)
+        precondition(!WriteActivity.shared.isRunning && !WriteActivity.shared.quitPending)
         print("PASS: periodic refresh skips intermediate signing state; final check still runs")
 
         // #1: exact administrator-wrapper output reported for build 269631.
@@ -399,5 +406,18 @@ struct WriteFailureTests {
         let notificationAttempts = try String(contentsOf: notificationWrites, encoding: .utf8)
         precondition(notificationAttempts == "attempt\n")
         print("PASS: a current reapply notification reaches the fixture write once")
+
+        // The view cancels a toast's timer when the text changes; that must leave the new text up.
+        let toasts = AppModel()
+        toasts.toast = "first"
+        let timer = Task { await toasts.expireToast("first") }
+        try await Task.sleep(nanoseconds: 100_000_000)
+        toasts.toast = "second"
+        timer.cancel()
+        await timer.value
+        precondition(toasts.toast == "second", "a cancelled toast timer cleared the next toast")
+        await toasts.expireToast("second")
+        precondition(toasts.toast == nil)
+        print("PASS: a toast is cleared by its own timer only")
     }
 }

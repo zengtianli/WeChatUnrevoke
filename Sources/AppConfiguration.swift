@@ -131,7 +131,9 @@ final class AppConfiguration: NSObject, @unchecked Sendable {
     func start() {
         guard !started else { return }
         started = true
-        observers.append(NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: defaults, queue: nil) { [weak self] _ in
+        // Any instance, not only `defaults`: the notification carries the object that was written through, and a product's
+        // windows may write the same domain through another one (.standard). The fingerprint below drops unrelated changes.
+        observers.append(NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: nil) { [weak self] _ in
             guard let self, self.enabled else { return }
             self.worker.async {
                 guard !self.applying, let snapshot = try? self.snapshot(), let fingerprint = try? Self.json(snapshot), fingerprint != self.lastFingerprint else { return }

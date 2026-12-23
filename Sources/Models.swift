@@ -219,6 +219,7 @@ enum L {
     static var flow_wechatRunningBody: String { String(localized: "WeChat's binary can only be modified while it is fully quit — otherwise macOS kills it mid-write and leaves a half-signed bundle.\n\nQuit WeChat now? It will be reopened once the patch is done.") }
     static var flow_working: String { String(localized: "Working…") }
     static var flow_resigning: String { String(localized: "Re-signing WeChat (this takes a while, don't quit)…") }
+    static var flow_quitPending: String { String(localized: "Finishing the re-signing; the app quits by itself when it is done…") }
     static var flow_doneProtect: String { String(localized: "Done. WeChat has been reopened.") }
     static var flow_doneRestore: String { String(localized: "Restored to stock. WeChat's auto-updater is live again.") }
     static var flow_restoreConfirm: String { String(localized: "Restore WeChat to stock?") }

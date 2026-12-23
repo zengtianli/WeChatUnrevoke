@@ -766,6 +766,23 @@
         }
       }
     },
+    "Finishing the re-signing; the app quits by itself when it is done…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finishing the re-signing; the app quits by itself when it is done…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在完成重签，完成后自动退出…"
+          }
+        }
+      }
+    },
     "Grant read access through the system file picker.": {
       "extractionState": "manual",
       "localizations": {

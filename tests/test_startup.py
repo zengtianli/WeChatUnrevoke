@@ -106,6 +106,42 @@ class StartupRegression(unittest.TestCase):
             self.assertIn("PASS: configuration is built", result.stdout)
             print(result.stdout.strip(), flush=True)
 
+    def test_running_app_syncs_window_settings_and_quits_after_a_write(self):
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("APP_LIFECYCLE_", "UNREVOKE_"))}
+        selector = Path(env.get("XCODE_ENV_SH", Path.home() / "Dev/tools/dev/lib/tools/macapp/xcode_env.sh"))
+        if selector.is_file():
+            selected = subprocess.run(
+                ["bash", "-c", 'source "$1" && xcode_env_use macosx && printf "%s" "$DEVELOPER_DIR"',
+                 "bash", str(selector)], capture_output=True, text=True, check=True)
+            env["DEVELOPER_DIR"] = selected.stdout.strip().splitlines()[-1]
+        info = plistlib.loads((ROOT / "Info.plist").read_bytes())
+        with tempfile.TemporaryDirectory(prefix="unrevoke-session-") as scratch:
+            scratch = Path(scratch)
+            suite = info["CFBundleIdentifier"] + ".accept." + scratch.name
+            env.update(APP_LIFECYCLE_SUPPORT_DIR=str(scratch / "configuration"), APP_LIFECYCLE_CLOUD_DIR=str(scratch / "cloud"),
+                       UNREVOKE_LIFECYCLE_SUITE=suite)
+
+            def drop():
+                subprocess.run(["defaults", "delete", suite], capture_output=True)
+                (Path.home() / "Library/Preferences" / f"{suite}.plist").unlink(missing_ok=True)
+            self.addCleanup(drop)
+            macos = scratch / "Session.app/Contents/MacOS"
+            macos.mkdir(parents=True)
+            (macos.parent / "Info.plist").write_bytes(plistlib.dumps({
+                "CFBundleIdentifier": suite, "CFBundleExecutable": "AppSessionTests", "CFBundlePackageType": "APPL", "LSUIElement": True,
+            }))
+            entry = scratch / "UnrevokeApp.swift"
+            entry.write_text((ROOT / "Sources/UnrevokeApp.swift").read_text().replace("@main\n", "", 1))
+            built = subprocess.run(["xcrun", "swiftc", *COMPILE, "-parse-as-library",
+                                    *map(str, sorted(p for p in (ROOT / "Sources").glob("*.swift") if p.name != "UnrevokeApp.swift")),
+                                    str(entry), str(ROOT / "tests/AppSessionTests.swift"), "-o", str(macos / "AppSessionTests")],
+                                   env=env, capture_output=True, text=True, timeout=180)
+            self.assertEqual(built.returncode, 0, built.stderr[-3000:])
+            result = subprocess.run([str(macos / "AppSessionTests")], env=env, capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("PASS: a setting changed in a window", result.stdout)
+            self.assertIn("PASS: a quit during a write waits", result.stdout)
+
     def test_deployment_contract(self):
         info = plistlib.loads((ROOT / "Info.plist").read_bytes())
         self.assertEqual(info["LSMinimumSystemVersion"], "13.0")

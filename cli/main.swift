@@ -318,11 +318,12 @@ func inspectConfig(_ path: String) -> ConfigFile {
                       modified: modified)
 }
 
-/// 与 GUI Engine.activeConfigURL 相同：缓存存在且能解析成 JSON 就用缓存，否则用随包的那份。
+/// 与 GUI Engine.activeConfigURL 相同：缓存是补丁库、而且不比随包那份旧（先比条目数，一样多再比修改时间）
+/// 就用缓存，否则用随包的那份。
 func activeConfig() -> (source: String, file: ConfigFile)? {
-    let cache = inspectConfig(cachedConfig)
-    if cache.parses { return ("cache", cache) }
-    let bundled = inspectConfig(bundledConfig)
+    let cache = inspectConfig(cachedConfig), bundled = inspectConfig(bundledConfig)
+    func age(_ file: ConfigFile) -> (Int, Date) { (file.entries?.count ?? 0, file.modified ?? .distantPast) }
+    if age(cache).0 > 0, age(cache) >= age(bundled) { return ("cache", cache) }
     return bundled.exists ? ("bundled", bundled) : nil
 }
 
@@ -398,7 +399,7 @@ unrevoke doctor — 体检微信（只读，= 界面的状态卡、详情与「�
 用法：unrevoke doctor [-a <WeChat.app>] [-c <config.json>] [--json]
 
   -a, --app <路径>      目标微信；缺省与界面相同（偏好 weChatPath，否则 /Applications/WeChat.app）
-  -c, --config <文件>   换一份补丁库（本地路径或 URL）；缺省与界面相同（联网缓存能解析就用它，否则随包）
+  -c, --config <文件>   换一份补丁库（本地路径或 URL）；缺省与界面相同（联网缓存不比随包旧就用它，否则随包）
   --json               输出引擎的体检对象（overall 是唯一判决），另加 ok、bundle_id、is_main_wechat
 只体检包名以 com.tencent.xinWeChat 开头的包（主微信与双开副本），别的 App 以 65 拒绝；路径不存在以 64 退出。
 不加 --json 时原样输出引擎的文字报告。
@@ -435,7 +436,7 @@ unrevoke versions — 微信当前版本与补丁库支持的版本
 用法：unrevoke versions [-a <WeChat.app>] [-c <config.json>] [--json]
 
   -a, --app <路径>      目标微信；缺省与界面相同
-  -c, --config <文件>   换一份补丁库；缺省与界面相同（联网缓存能解析就用它，否则随包）
+  -c, --config <文件>   换一份补丁库；缺省与界面相同（联网缓存不比随包旧就用它，否则随包）
   --json               输出 {ok, app_path, bundle_id, current_build, known, supported_builds, supported_count, config}
 不加 --json 时原样交给引擎输出文字。路径不存在以 64、不是微信包以 65 退出（同 doctor）。
 """

@@ -324,11 +324,14 @@ final class AppModel: ObservableObject {
     private func protectNow(notificationTarget: ReapplyNotification.Target?) async {
         guard !isBusy, !readOnly else { return }
         guard let current = status else { return }
+        if current.running && notificationTarget == nil {
+            guard confirm(title: L.flow_wechatRunning, body: L.flow_wechatRunningBody,
+                          ok: L.btn_quitWeChatAndGo) else { return }
+        }
+        // 从替用户退出微信起，到写完重新打开它为止，都算在写：中途退出应用要等到这里走完。
+        WriteActivity.shared.begin()
+        defer { WriteActivity.shared.end() }
         if current.running {
-            if notificationTarget == nil {
-                guard confirm(title: L.flow_wechatRunning, body: L.flow_wechatRunningBody,
-                              ok: L.btn_quitWeChatAndGo) else { return }
-            }
             guard await quitWeChat() else {
                 errorMessage = L.err_wechatStillRunning
                 return
@@ -346,7 +349,7 @@ final class AppModel: ObservableObject {
         }
         if succeeded && (status?.overall == .protected || status?.overall == .antiRevokeOnly) {
             defaults.set(true, forKey: Keys.everProtected)
-            if shouldReopen { reopenWeChat() }
+            if shouldReopen { await reopenWeChat() }
             toast = shouldReopen ? L.flow_doneProtect : nil
         }
     }
@@ -357,6 +360,8 @@ final class AppModel: ObservableObject {
         guard confirm(title: L.flow_restoreConfirm,
                       body: current.running ? L.flow_restoreRunningBody : L.flow_restoreBody,
                       ok: current.running ? L.btn_quitAndRestore : L.btn_restore) else { return }
+        WriteActivity.shared.begin()
+        defer { WriteActivity.shared.end() }
         if current.running {
             guard await quitWeChat() else {
                 errorMessage = L.err_wechatStillRunning
@@ -369,7 +374,7 @@ final class AppModel: ObservableObject {
         }
         if succeeded && status?.overall == .unprotected {
             defaults.set(false, forKey: Keys.everProtected)
-            if shouldReopen { reopenWeChat() }
+            if shouldReopen { await reopenWeChat() }
             toast = L.flow_doneRestore
         }
     }
@@ -379,6 +384,7 @@ final class AppModel: ObservableObject {
     private func write(action: String, message: String, _ body: @escaping (DoctorStatus) async throws -> String) async -> Bool {
         guard !isBusy else { return false }
         isBusy = true
+        WriteActivity.shared.begin()
         writeGeneration += 1
         busyMessage = message
         lastWriteError = nil
@@ -386,7 +392,7 @@ final class AppModel: ObservableObject {
         errorMessage = nil
         lastLog = ""
         var succeeded = false
-        defer { isBusy = false; busyMessage = "" }
+        defer { isBusy = false; busyMessage = ""; WriteActivity.shared.end() }
         do {
             let fresh = try await engine.doctor()
             status = fresh
@@ -451,9 +457,10 @@ final class AppModel: ObservableObject {
         }
         guard await quitSecondIfRunning() else { return }
         isBusy = true
+        WriteActivity.shared.begin()
         busyMessage = L.flow_secondMaking
         errorMessage = nil
-        defer { isBusy = false; busyMessage = "" }
+        defer { isBusy = false; busyMessage = ""; WriteActivity.shared.end() }
         do {
             lastLog = try await engine.makeSecond()
             lastWriteError = nil
@@ -537,9 +544,10 @@ final class AppModel: ObservableObject {
         return false
     }
 
-    private func reopenWeChat() {
+    /// 等系统接手打开再返回：应用可能紧接着就退出。
+    private func reopenWeChat() async {
         let url = URL(fileURLWithPath: Engine.weChatPath)
-        NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+        _ = try? await NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
     }
 
     // MARK: - 杂项
@@ -586,6 +594,12 @@ final class AppModel: ObservableObject {
         write history error:
         \(writeHistoryError ?? "(none)")
         """
+    }
+
+    /// 提示显示 2.5 秒后收起。中途换了新提示，这一次就作废，不能去清新提示。
+    func expireToast(_ shown: String) async {
+        do { try await Task.sleep(nanoseconds: 2_500_000_000) } catch { return }
+        if toast == shown { toast = nil }
     }
 
     func copyReport() {
@@ -641,6 +655,34 @@ enum ReapplyNotification {
                   let path = userInfo["path"] as? String, !path.isEmpty else { return nil }
             self.init(build: build, path: path)
         }
+    }
+}
+
+/// 正在写微信的流程，含写完后的体检、写入记录和重新打开微信。引擎是独立进程，应用退出带不走它，
+/// 后半段却没人做了，所以退出应用要等流程走完（见 UnrevokeAppDelegate.applicationShouldTerminate）。
+/// 流程可以嵌套（开启防撤回里面包着一次写入），最外层结束才算完。
+@MainActor
+final class WriteActivity: ObservableObject {
+    static let shared = WriteActivity()
+    /// 用户已经要求退出，正在等写完。
+    @Published private(set) var quitPending = false
+    private var depth = 0
+    private var quit: (() -> Void)?
+    var isRunning: Bool { depth > 0 }
+
+    func begin() { depth += 1 }
+
+    func end() {
+        depth -= 1
+        guard depth == 0, let quit else { return }
+        self.quit = nil
+        quitPending = false
+        quit()
+    }
+
+    func quitWhenDone(_ action: @escaping () -> Void) {
+        quit = action
+        quitPending = true
     }
 }
 

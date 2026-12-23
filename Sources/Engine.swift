@@ -179,13 +179,19 @@ actor Engine {
     static var cachedConfigURL: URL { supportDirectory.appendingPathComponent("config.json") }
     static var bundledConfigURL: URL? { Bundle.main.resourceURL?.appendingPathComponent("config.json") }
 
-    /// 当前该用哪份 config.json。缓存存在且能解析就用缓存，否则用内置。
+    /// 当前该用哪份 config.json。缓存是补丁库、而且不比内置那份旧才用缓存，否则用内置：
+    /// 升级 App 带来了更多版本而这台机器连不上网时，以前下载的旧缓存不能压着它。
+    /// 新旧先比条目数，一样多再比修改时间（内置那份是构建时间，缓存是下载时间）。
     static func activeConfigURL() -> URL? {
-        if let data = try? Data(contentsOf: cachedConfigURL),
-           (try? JSONSerialization.jsonObject(with: data)) != nil {
-            return cachedConfigURL
+        func patchList(_ url: URL?) -> (count: Int, modified: Date) {
+            guard let url, let data = try? Data(contentsOf: url),
+                  let entries = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return (0, .distantPast) }
+            let modified = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+            return (entries.count, modified ?? .distantPast)
         }
-        return bundledConfigURL
+        let cache = patchList(cachedConfigURL), bundled = patchList(bundledConfigURL)
+        guard cache.count > 0 else { return bundledConfigURL }
+        return (cache.count, cache.modified) >= (bundled.count, bundled.modified) ? cachedConfigURL : bundledConfigURL
     }
 
     // MARK: - 跟版

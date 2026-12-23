@@ -127,9 +127,10 @@ class GuiParityTests(unittest.TestCase):
 
     def test_active_config_rule_matches_gui(self):
         engine = gui("Engine.swift")
-        one(r"if let data = try\? Data\(contentsOf: cachedConfigURL\),\s*\(try\? JSONSerialization\.jsonObject\(with: data\)\) != nil \{\s*return cachedConfigURL\s*\}\s*return bundledConfigURL",
+        one(r"guard cache\.count > 0 else \{ return bundledConfigURL \}\s*"
+            r"return \(cache\.count, cache\.modified\) >= \(bundled\.count, bundled\.modified\) \? cachedConfigURL : bundledConfigURL",
             engine, "activeConfigURL")
-        one(r'if cache\.parses \{ return \("cache", cache\) \}', SOURCE, "cli activeConfig")
+        one(r'if age\(cache\)\.0 > 0, age\(cache\) >= age\(bundled\) \{ return \("cache", cache\) \}', SOURCE, "cli activeConfig")
 
     def test_permission_classification_matches_gui(self):
         engine, pattern = gui("Engine.swift"), r'\["permission denied", "operation not permitted",\s*"don\'t have permission", "do not have permission"\]'
@@ -910,6 +911,22 @@ class DispatcherBehaviourTests(unittest.TestCase):
         self.assertEqual((payload["source"], payload["entries"]), ("cache", 4))
         self.cli_run("doctor", "--json")
         self.assertEqual(self.engine_calls()[-1][-2:], ["-c", str(self.support / "config.json")])
+
+    def test_config_never_lets_an_older_cache_hide_the_bundled_list(self):
+        # A list downloaded long ago, then an upgrade that ships more builds, on a Mac that cannot reach the server.
+        self.support.mkdir()
+        cache, shipped = self.support / "config.json", self.bundled_config.stat().st_mtime
+        cache.write_text(json.dumps(CONFIG[:2]))
+        self.assertEqual(self.cli_json("config")[1]["source"], "bundled")
+        # As many builds: the later file is the corrected one.
+        cache.write_text(json.dumps(CONFIG))
+        for age, source in ((-60, "bundled"), (60, "cache")):
+            os.utime(cache, (shipped + age, shipped + age))
+            self.assertEqual(self.cli_json("config")[1]["source"], source)
+        # Parsable but not a patch list, or an empty one.
+        for text in ("{}", "[]"):
+            cache.write_text(text)
+            self.assertEqual(self.cli_json("config")[1]["source"], "bundled")
 
     def test_settings_read_defaults_like_gui(self):
         code, payload = self.cli_json("settings")

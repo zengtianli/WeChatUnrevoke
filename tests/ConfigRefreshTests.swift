@@ -139,6 +139,22 @@ struct ConfigRefreshTests {
         await open.periodicCheck()
         precondition(StubServer.requests == afterTick, "periodic retries are rate-limited")
 
+        // 9. The app was upgraded and now ships the build; an older download must not hide it while offline.
+        try old.write(to: Engine.cachedConfigURL)
+        let shipped = resources.appendingPathComponent("config.json")
+        try current.write(to: shipped)
+        StubServer.reply = .offline
+        let upgraded = AppModel()
+        await upgraded.refresh()
+        precondition(Engine.activeConfigURL() == shipped && upgraded.status?.overall == .unprotected,
+                     "the bundled list is newer than the cached one and must be used")
+        // Same number of builds: the later of the two files wins.
+        try corrected.write(to: Engine.cachedConfigURL)
+        try fm.setAttributes([.modificationDate: Date().addingTimeInterval(-3600)], ofItemAtPath: Engine.cachedConfigURL.path)
+        precondition(Engine.activeConfigURL() == shipped)
+        try fm.setAttributes([.modificationDate: Date().addingTimeInterval(3600)], ofItemAtPath: Engine.cachedConfigURL.path)
+        precondition(Engine.activeConfigURL() == Engine.cachedConfigURL)
+
         print("ConfigRefreshTests passed (\(StubServer.requests) stubbed requests)")
     }
 }

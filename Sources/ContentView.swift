@@ -12,6 +12,8 @@ struct ContentView: View {
     @StateObject private var model: AppModel
     /// The system's login item, shared with the copy of this switch in Settings.
     @ObservedObject private var login: LoginItem
+    /// The write in progress, wherever it was started; a quit asked for meanwhile waits for it.
+    @ObservedObject private var activity = WriteActivity.shared
     @Environment(\.colorScheme) private var colorScheme
     @State private var detailsOverride: Bool?
     private let automaticallyStart: Bool
@@ -136,9 +138,10 @@ struct ContentView: View {
 
     private var actionRow: some View {
         HStack(spacing: 10) {
-            if model.isBusy {
+            if model.isBusy || activity.quitPending {
                 ProgressView().controlSize(.small)
-                Text(model.busyMessage.isEmpty ? L.flow_working : model.busyMessage)
+                Text(activity.quitPending ? L.flow_quitPending
+                     : model.busyMessage.isEmpty ? L.flow_working : model.busyMessage)
                     .font(.callout).foregroundStyle(.secondary)
             } else {
                 // The blue button is the default button: Return presses it, like a click.
@@ -412,8 +415,7 @@ struct ContentView: View {
                 .padding(.bottom, 64)
                 .transition(.opacity)
                 .task(id: toast) {
-                    try? await Task.sleep(nanoseconds: 2_500_000_000)
-                    model.toast = nil
+                    await model.expireToast(toast)
                 }
         }
     }
