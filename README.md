@@ -20,6 +20,8 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-648569?style=flat-square" alt="AGPL-3.0"></a>
 </p>
 
+<p align="center"><img src="docs/media/demo-zh.gif" width="800" alt="WeChatUnrevoke 演示：检查当前微信版本、点“开启防撤回”、显示保护已生效"></p>
+
 <p align="center"><img src="docs/screenshots/main-zh.png" width="620" alt="WeChatUnrevoke 中文实机界面：保护状态、保留提示、自动重打与诊断"></p>
 <p align="center"><sub>真实应用截图：微信 build 269627 测试副本，防撤回与更新拦截均已生效。其他版本支持情况以检查结果为准。</sub></p>
 

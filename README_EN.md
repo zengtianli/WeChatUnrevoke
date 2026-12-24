@@ -7,6 +7,8 @@
 <p align="center"><strong>Keep the message. Even after recall.</strong><br>A native SwiftUI app to check, apply and restore WeChat anti-recall patches on Mac.</p>
 <p align="center"><a href="https://unrevoke.tianli.cyou/">Product website · Direct download</a> · <a href="#get-started">Get started</a> · <a href="https://github.com/zengtianli/WeChatUnrevoke/issues">Report an issue</a> · <a href="README.md">中文</a></p>
 <p align="center">macOS 13+ · Apple Silicon + Intel · Free and open source · AGPL-3.0</p>
+<p align="center"><img src="docs/media/demo-en.gif" width="800" alt="WeChatUnrevoke demo: check the installed WeChat build, enable anti-recall, protection active"></p>
+
 <p align="center"><img src="docs/screenshots/main-en.png" width="620" alt="Actual WeChatUnrevoke interface"></p>
 <p align="center"><sub>Actual app screenshot using a WeChat build 269627 test copy, with anti-recall and update blocking active. Compatibility with other builds varies.</sub></p>
 
