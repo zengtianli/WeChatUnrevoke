@@ -48,6 +48,7 @@ final class AppModel: ObservableObject {
     private let confirmAction: ((String, String, String) -> Bool)?
     private let openURL: (URL) -> Void
     private let notifications: SystemNotifications
+    private let weChatIsOpen: @MainActor () -> Bool
     /// 最近一次申请授权或发提醒失败的原因，进诊断报告；nil = 没有失败记录。
     private(set) var notificationIssue: String?
     private var lastWriteError: String?
@@ -60,6 +61,7 @@ final class AppModel: ObservableObject {
     private var configTask: Task<ConfigRefresh, Never>?
     private var lastConfigAttempt: Date?
     private var observers: [NSObjectProtocol] = []
+    private var quitCheck: Task<Void, Never>?
 
     private enum Keys {
         static let variant = "variant"
@@ -72,8 +74,10 @@ final class AppModel: ObservableObject {
     init(confirmAction: ((String, String, String) -> Bool)? = nil, readOnly: Bool = false,
          writeHistoryStore: WriteHistoryStore? = WriteHistoryStore.forProductBundle(),
          openURL: @escaping (URL) -> Void = { NSWorkspace.shared.open($0) },
-         notifications: SystemNotifications = .live) {
+         notifications: SystemNotifications = .live,
+         weChatIsOpen: @escaping @MainActor () -> Bool = { !AppModel.weChatApps().isEmpty }) {
         self.confirmAction = confirmAction
+        self.weChatIsOpen = weChatIsOpen
         self.notifications = notifications
         self.openURL = openURL
         self.readOnly = readOnly
@@ -119,7 +123,12 @@ final class AppModel: ObservableObject {
             observers.append(wc.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
                 let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
                 guard app?.bundleIdentifier == Engine.wechatBundleID else { return }
-                Task { @MainActor in await self?.refresh() }
+                Task { @MainActor in
+                    guard let self else { return }
+                    self.quitCheck?.cancel()
+                    guard name == NSWorkspace.didTerminateApplicationNotification else { return await self.refresh() }
+                    self.quitCheck = Task { await self.checkAfterQuit() }
+                }
             })
         }
         // 微信的更新是整包替换，没有事件可听，只能定时看。60s 足够——
@@ -144,11 +153,25 @@ final class AppModel: ObservableObject {
             await refresh()
             return
         }
-        if let current = AppModel.bundleFingerprint(Engine.weChatPath), current == checkedFingerprint,
+        // 上次体检说「在跑」而微信主程序已经不在：那是还没退净的辅助进程，包没变也要重查，
+        // 否则自动补回要等到 30 分钟兜底。微信真开着时照旧跳过，不必每分钟起一次引擎。
+        let leftover = status?.running == true && !weChatIsOpen()
+        if !leftover, let current = AppModel.bundleFingerprint(Engine.weChatPath), current == checkedFingerprint,
            Date().timeIntervalSince(lastFullCheck) < AppModel.fullCheckInterval {
             return
         }
         await refresh()
+    }
+
+    /// 微信主程序退出后，辅助进程还会活几秒，这时体检仍说「在跑」，不能补回。
+    /// 所以隔几秒再查，直到引擎也认为退净了，或到时限为止（之后由 periodicCheck 接着看）。
+    func checkAfterQuit(every interval: TimeInterval = 2.5, limit: TimeInterval = 30) async {
+        let deadline = Date().addingTimeInterval(limit)
+        await refresh()
+        while status?.running == true, Date() < deadline {
+            do { try await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000)) } catch { return }
+            await refresh()
+        }
     }
 
     static let fullCheckInterval: TimeInterval = 30 * 60
@@ -200,6 +223,7 @@ final class AppModel: ObservableObject {
 
     func stop() {
         timer?.invalidate()
+        quitCheck?.cancel()
         observers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
         observers.removeAll()
     }
@@ -382,11 +406,14 @@ final class AppModel: ObservableObject {
             }
         }
         let shouldReopen = current.running
+        // 动手之前就记下「不要了」：还原写回原始字节后还要重签几十秒，这中间应用没了，或还原后只剩
+        // 拦截更新没退掉（partial），都不能让自动重打把补丁打回去。真没还原成（写后体检仍是
+        // protected / antiRevokeOnly）时，reactToChange 会记回来。
+        defaults.set(false, forKey: Keys.everProtected)
         let succeeded = await write(action: "restore", message: L.flow_resigning) { fresh in
             try await self.engine.restore(admin: fresh.needsAdmin)
         }
         if succeeded && status?.overall == .unprotected {
-            defaults.set(false, forKey: Keys.everProtected)
             if shouldReopen { await reopenWeChat() }
             toast = L.flow_doneRestore
         }
@@ -563,11 +590,15 @@ final class AppModel: ObservableObject {
 
     // MARK: - 微信进程
 
-    private func quitWeChat() async -> Bool {
+    /// 正开着的目标微信（只看主程序，不含辅助进程；别处的副本不算）。
+    static func weChatApps() -> [NSRunningApplication] {
         let target = URL(fileURLWithPath: Engine.weChatPath).resolvingSymlinksInPath().standardizedFileURL
-        let apps = NSRunningApplication.runningApplications(withBundleIdentifier: Engine.wechatBundleID)
+        return NSRunningApplication.runningApplications(withBundleIdentifier: Engine.wechatBundleID)
             .filter { $0.bundleURL?.resolvingSymlinksInPath().standardizedFileURL == target }
-        apps.forEach { _ = $0.terminate() }
+    }
+
+    private func quitWeChat() async -> Bool {
+        AppModel.weChatApps().forEach { _ = $0.terminate() }
         // 主进程退出后，辅助进程还会活几秒；引擎的 pgrep 看的是整个 Contents/MacOS/，
         // 所以这里必须等到引擎也认为它没在跑，而不是等 NSRunningApplication 变空。
         for _ in 0..<20 {

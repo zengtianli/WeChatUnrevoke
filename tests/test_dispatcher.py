@@ -159,7 +159,7 @@ class GuiParityTests(unittest.TestCase):
         self.assertEqual(set(re.findall(r"\.(\w+)", recheck_only)), swift_set("patchDone"))
         one(r"\[\.protected, \.antiRevokeOnly, \.brokenBundle, \.mixed\]\.contains\(model\.status\?\.overall\)\) \{\s*"
             r"Button\(L\.btn_recheck\)", view, "protected recheck")
-        one(r"if succeeded && status\?\.overall == \.unprotected \{\s*defaults\.set\(false, forKey: Keys\.everProtected\)", model, "restore success")
+        one(r"defaults\.set\(false, forKey: Keys\.everProtected\)\s*let succeeded = await write\(action: \"restore\"", model, "restore clears the flag first")
         self.assertEqual(swift_set("restoreDone"), {"unprotected"})
         one(r"if succeeded && \(status\?\.overall == \.protected \|\| status\?\.overall == \.antiRevokeOnly\) \{\s*defaults\.set\(true, forKey: Keys\.everProtected\)", model, "patch success")
 
@@ -1262,6 +1262,14 @@ class DispatcherBehaviourTests(unittest.TestCase):
         code, payload = self.cli_json("restore", "--yes")
         self.assertEqual((code, payload["reason"]), (77, "permission_denied"))
         self.assertEqual(self.pref("everProtected"), "1")
+
+    def test_partial_restore_does_not_put_the_gui_flag_back(self):
+        # The anti-revoke bytes are gone, only the update block is left: automatic reapply must stay off.
+        self.set_state(overall="protected", after_restore="partial")
+        self.defaults("write", "everProtected", "-bool", "true")
+        code, payload = self.cli_json("restore", "--yes")
+        self.assertEqual((code, payload["reason"]), (1, "not_restored_after_write"))
+        self.assertEqual(self.pref("everProtected"), "0")
 
     # config refresh ---------------------------------------------------------------------
     def test_config_refresh_is_fail_closed_like_gui(self):

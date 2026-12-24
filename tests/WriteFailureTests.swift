@@ -468,6 +468,74 @@ struct WriteFailureTests {
         precondition(notificationAttempts == "attempt\n")
         print("PASS: a current reapply notification reaches the fixture write once")
 
+        // Restore gives up "was protected" before the engine runs: if the app dies while WeChat is being
+        // re-signed, or only the update block is left behind, nothing may put the patch back.
+        let duringRestore = resources.appendingPathComponent("ever-during-restore")
+        let domain = Bundle.main.bundleIdentifier!
+        let restoreWrites = resources.appendingPathComponent("restore-writes")
+        func restoreEngine(to result: URL?, exit code: Int) throws {
+            try engine("""
+            echo "$1" >> \(Engine.shellQuote(restoreWrites.path))
+            /usr/bin/defaults read \(domain) everProtected > \(Engine.shellQuote(duringRestore.path))
+            \(result.map { "/bin/cp \(Engine.shellQuote($0.path)) \(Engine.shellQuote(fixture.path))" } ?? ":"); exit \(code)
+            """)
+        }
+        try doctor("protected")
+        defaults.set(true, forKey: "autoRepatch")
+        defaults.set(true, forKey: "everProtected")
+        try restoreEngine(to: partial, exit: 0)
+        let leaving = AppModel(confirmAction: { _, _, _ in true }, notifications: quiet)
+        await leaving.refresh()
+        await leaving.restoreNow()
+        let seen = try String(contentsOf: duringRestore, encoding: .utf8)
+        precondition(seen == "0\n", "everProtected while the engine was restoring: \(seen)")
+        precondition(leaving.status?.overall == .partial && !defaults.bool(forKey: "everProtected"))
+        await leaving.refresh()
+        let reopened = AppModel(notifications: quiet)
+        await reopened.refresh()
+        let restoreCalls = try String(contentsOf: restoreWrites, encoding: .utf8)
+        precondition(restoreCalls == "restore\n", "Unexpected writes after a restore: \(restoreCalls)")
+        // A restore that changed nothing leaves automatic reapply as it was.
+        try doctor("protected")
+        try restoreEngine(to: nil, exit: 1)
+        let refused = AppModel(confirmAction: { _, _, _ in true }, notifications: quiet)
+        await refused.refresh()
+        await refused.restoreNow()
+        precondition(refused.status?.overall == .protected && defaults.bool(forKey: "everProtected"))
+        print("PASS: a confirmed restore is never undone by automatic reapply; a refused one keeps it")
+
+        // WeChat has quit, its helpers have not: the first check still says running. Keep looking, then reapply.
+        let reapplied = resources.appendingPathComponent("reapplied-after-quit")
+        try engine("""
+        echo "$1" >> \(Engine.shellQuote(reapplied.path))
+        /bin/cp \(Engine.shellQuote(protected.path)) \(Engine.shellQuote(fixture.path))
+        """)
+        try doctor(running: true)
+        let lingering = AppModel(notifications: quiet, weChatIsOpen: { false })
+        let afterQuit = Task { await lingering.checkAfterQuit(every: 0.1, limit: 20) }
+        for _ in 0..<500 where lingering.status == nil { try await Task.sleep(nanoseconds: 10_000_000) }
+        precondition(lingering.status?.running == true && !fm.fileExists(atPath: reapplied.path))
+        try doctor()
+        await afterQuit.value
+        let quitWrites = try String(contentsOf: reapplied, encoding: .utf8)
+        precondition(quitWrites == "patch\n" && lingering.status?.overall == .protected)
+
+        // Helpers that outlive even that: the next periodic check looks again although the bundle is unchanged.
+        try doctor(running: true)
+        await lingering.checkAfterQuit(every: 0.1, limit: 0)
+        precondition(lingering.status?.running == true)
+        try doctor()
+        await lingering.periodicCheck()
+        precondition(lingering.status?.overall == .protected && lingering.status?.running == false)
+        // With WeChat really open an unchanged bundle still costs no engine run.
+        try doctor(running: true)
+        let open = AppModel(notifications: quiet, weChatIsOpen: { true })
+        await open.refresh()
+        try doctor()
+        await open.periodicCheck()
+        precondition(open.status?.running == true, "An open WeChat must not cost an engine run every minute")
+        print("PASS: automatic reapply waits out WeChat's helper processes after a quit")
+
         // The view cancels a toast's timer when the text changes; that must leave the new text up.
         let toasts = AppModel()
         toasts.toast = "first"

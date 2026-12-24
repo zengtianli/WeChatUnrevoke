@@ -1064,7 +1064,8 @@ func writeCommand(_ action: String, _ args: [String]) -> Never {
     if isGuiTarget {
         if let build = second.status?["build"] as? String { setPref(build, Key.lastBuild) }
         if isPatch && succeeded { setPref(true, Key.everProtected) }
-        if !isPatch && !succeeded { setPref(savedEver, Key.everProtected) }
+        // 确实没还原（仍在保护）才放回；partial 等说明已经动过字节，放回会让界面把补丁重打回去（同界面 AppModel.restoreNow）。
+        if !isPatch && patchDone.contains(afterOverall) { setPref(savedEver, Key.everProtected) }
     }
     if succeeded {
         finish(true, Code.ok, isPatch ? "patched" : "restored", nil,

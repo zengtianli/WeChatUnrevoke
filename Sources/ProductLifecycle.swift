@@ -166,7 +166,9 @@ struct SettingsImport {
         let process = Process(), pipe = Pipe()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/bsdtar")
         process.arguments = arguments
-        process.environment = ["PATH": "/usr/bin:/bin", "LC_ALL": "en_US.UTF-8"]
+        // The last one is the text encoding CoreFoundation otherwise reads from ~/.CFUserTextEncoding.
+        process.environment = ["PATH": "/usr/bin:/bin", "LC_ALL": "en_US.UTF-8",
+                               "__CF_USER_TEXT_ENCODING": "0x\(String(getuid(), radix: 16)):0x0:0x0"]
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = pipe
         process.standardError = FileHandle.nullDevice
