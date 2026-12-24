@@ -430,6 +430,12 @@ enum LifecycleText {
 
     static func pick(_ english: String, _ chinese: String) -> String { language == .chinese ? chinese : english }
 
+    /// Follows the "imported" sentence when the file held keys this version does not recognize; empty otherwise.
+    static func skippedSettings(_ keys: [String]) -> String {
+        guard !keys.isEmpty else { return "" }
+        return pick(" Skipped settings this version does not recognize: ", "已略过这一版不认识的设置：") + keys.joined(separator: pick(", ", "、")) + pick(".", "。")
+    }
+
     /// The window's rendering of a message produced by the shared core; unknown text is shown as it is.
     static func display(_ message: String) -> String {
         guard language == .english, !message.isEmpty else { return message }

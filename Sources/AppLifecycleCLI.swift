@@ -319,10 +319,15 @@ enum AppLifecycleCLI {
         guard p.flags.contains("--yes") else {
             throw Failure(exit: 2, code: "confirmation_required", message: "导入会覆盖当前可迁移的配置（原配置自动备份）：确认请加 --yes")
         }
-        do { try configuration.importData(data) }
+        let skipped: [String]
+        do { skipped = try configuration.importData(data) }
         catch { throw Failure(exit: 1, code: "import_rejected", message: "导入未完成，原配置已保留：" + error.localizedDescription) }
         var body: [String: Any] = ["imported": true, "path": url.path, "sync_enabled": configuration.enabled, "app_running": !running(product).isEmpty]
         var sentence = "已导入；原配置已备份。"
+        if !skipped.isEmpty {
+            body["skipped_keys"] = skipped
+            sentence += "已略过这一版不认识的设置：\(skipped.joined(separator: "、"))。"
+        }
         if configuration.enabled {
             // Same as the window: an import made while sync is on is carried to iCloud; an offline import keeps its intent for the next pass.
             let pass = sync(configuration, timeout: product.timeout)
@@ -593,8 +598,6 @@ enum AppLifecycleCLI {
         let relaunch = !apps.isEmpty
         var restored = false
         func fail(_ message: String, log: String? = nil) -> Failure {
-            // What the helper leaves beside the app when it stops before the swap.
-            try? FileManager.default.removeItem(atPath: String(target.path.dropLast(".app".count)) + ".upgrade-0.app")
             if relaunch && !alive(apps) && FileManager.default.fileExists(atPath: target.path) { restored = reopen(target) }
             var extra = body
             extra["relaunched"] = restored; extra["log"] = log ?? NSNull()
