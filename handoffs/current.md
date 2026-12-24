@@ -2,25 +2,28 @@
 
 2026-12-22 以前的逐次记录整份在 [archive/current-至20261222.md](archive/current-至20261222.md)，查某次改动的经过、验证和回执去那里搜日期或提交号。公开仓，只本地提交，推送按公开仓规矩走。
 
-## 现状（2026-12-23 核）
+## 现状（2026-12-25 核）
 
-- 本机装机 1.0.18 (203)，构建来源 `2b0d517`，已读回装机回执、图标和内嵌命令版本。公开版 1.0.18 (164)。
+- 12-25 修两条查错（494、683）：确认还原后、引擎动手前就清掉“曾经保护过”，还原后只剩拦截更新（partial）也不放回，命令行同一规则；微信退出后辅助进程没退净时每 2.5 秒重查、最长 30 秒，再久由每分钟的定时检查接着看，微信真开着时照旧不起引擎。`tests/WriteFailureTests.swift` 新增两段，退回旧代码都红。
+- 引擎那半（WeChatTweak `0ea6cf1`，只在本地）：restore 也还原现场定位的更新器补丁点，原字节取自打补丁前留的 `.bak`。只有合成夹具的单测，没有真机验；本机装的仍是旧引擎，下次出引擎才带上。
+- 导入多形态已验：八种形态在隔离环境逐种导入并读回，`sop.shareable.import` 已改成现状（项目登记只在本机，不入库）。
+- 本机装机 1.0.18 (212)，源码提交 `1ae648b`（App 源码与 `d888872` 相同），装机回执已核；沿用已装的旧引擎。公开版 1.0.18 (164)。
+- 状态导览 12-25 按当前界面重渲染（`06ffbdd`），线上产品页没动，仍是旧导览。
+- 当前代码上已过：装机图标、素材播放、恢复 9 项、四项基础（含拖入、确认、取消）、导入八种形态、写入流程和命令行对照的相关测试。已交队列待跑：全套测试、功能验收、界面自检、性能。
 - 测试和功能验收 12-22 转绿：根因是队列工人被系统按后台优先级限速，不是产品问题，现在用 `taskpolicy -a nice -n 10` 跑。
 - 12-23 补丁库收录官网 4.2.1 新构建 270692 并推上 WeChatTweak（`9585078`），本机联网刷新到 58 条、体检 `protected`；1.0.18 自带引擎在新版副本上回合通过。App 没发版，GitHub 上没回复。
 - GitHub 反馈 12-13 收尾：补丁库已收录官网 270690，#1、#15、#16 三条回复已发，等对方确认（[issues-20261213.md](issues-20261213.md)）。
-- 导入：配置的多形态导入（文件夹、ZIP / RAR / 7z、原始偏好、设置窗拖放和确认）12-04 已提交 `046c43f`。
 
 ## 没做完的
 
-- **导入逐种读回没验完**，项目登记里 `sop.shareable.import` 也还写着“缺文件夹、RAR、7z……”，要跑过下面第 1 步再改登记。
-- **性能**仍是 10-11 的 1.0.13 结果。12-23 已补建并核验当前装机，性能待重测。
-- 演示素材 12-04 录制后界面又改过 1 次，要看是否重录。
+- **性能**仍是 10-11 的 1.0.13 结果，12-25 已排进队列，等负载低于 12、内存压力降下来自动测。`chapter sop status --app unrevoke-mac --json` 看结果。
+- **全套测试、功能验收、界面自检**在 12-25 的源码上还没跑完，同在队列。
 - Intel 没有真机验过；没有用真实聊天验过。
 - 守护是否常驻、是否加立即切换方式的操作，见文末。
 
 ## 怎么接着做
 
-1. 导入：`python3 tests/import_forms.py --app "$PWD/build/candidate/WeChatUnrevoke.app"`，再 `chapter sop accept --app unrevoke-mac --check product_basics --check localization --json`。
+1. 导入回归：`python3 tests/import_forms.py`（缺省测已装的 App）。
 2. 后续源码再有改动时，装新版用 `~/Dev/.venv/bin/python scripts/install-local.py`，再跑 `chapter sop verify-build-receipt --app unrevoke-mac --artifact /Applications/WeChatUnrevoke.app --json` 和 `chapter sop accept --app unrevoke-mac --check installed_icon --json`。
 3. 性能：`chapter sop run --app unrevoke-mac --stage perf --offline --json`。
 
