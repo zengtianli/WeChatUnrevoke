@@ -1,33 +1,34 @@
 {
   "version": "1.0.18",
-  "recorded_at": "2026-12-04T02:34:25-08:00",
-  "source_commit": "046c43f3024233ffd40e0506857af5be252e01a4",
+  "recorded_at": "2026-12-25T01:37:30+08:00",
+  "source_commit": "1ae648bb53499b248d6fb5064dc24e5b7e3b4bc8",
   "recording_scope": "working_tree",
   "method": "Current production ContentView and Chinese string catalog rendered offscreen with three fictional doctor states. The fixture allows only a read of its own state.",
   "source_sha256": {
-    "ProductLifecycle.swift": "817747a389bae6cb7a696c308fa596f2713ed2ee3e7beac4570e6d744ed66f11",
+    "ProductLifecycle.swift": "44669762c6dd520189f2294bf0a4062f250f8f1ee4da5997ee4dede09f241dd0",
     "AppShortcuts.swift": "2eb7faee80055b8364fb77e94c4cdb2e4bef80502279bb6e961026e4f5b832a0",
     "AppCommandMode.swift": "a9855b2d2e91580a6340f277f4acf80b56305d0e52ee2205e1250f22c491f5c0",
     "LaneSignal.swift": "6ef1e8e217636280641aff44a194e97d51993966ec0f7baedf7b430fa9498004",
-    "AppConfiguration.swift": "5c33fc5d864e1d1611c88f53f6d99800b993026c26b4a8829c26a9bc2510ed4a",
-    "ProductBasics.swift": "8e0c6e9bd320c194a5c001fb42f7ec2eaf1f7acad6e7adb4dc882b64f4f5f23f",
-    "Engine.swift": "1e7a9179f31e6c6baaed048f4788cfc6c8004792c03adaeb1cf31629fa993701",
-    "AppLifecycleUI.swift": "b0db0424805d99254a995a15564b22a769f1466fb6c8fd8a0a3559800583902a",
-    "AppLifecycleCLI.swift": "adc3dd39dc8bbb1ac243ca15a5ad99e5c980ae4ad6a6d44ba580a9b307772db5",
-    "AppLifecycle.swift": "6ae4b9637ca781d0ae1aeb1b2da4f3706c97d947b60146ca0546e5fe6b46bfd8",
-    "ViewModel.swift": "4beef5168ce28b5f4ffc05047c0d95cc86e282e1066d3d7279016e3f9ca0a6ae",
+    "AppConfiguration.swift": "6ace0e4fd15dba9af30af5a00f3e493e62287195bd45432a7cd74a5d1fcc83e1",
+    "ProductBasics.swift": "7b597ac41f1ac5526610a98c11458d6fbdf7ff991a7451a7e44b9bd4b150e108",
+    "Engine.swift": "d4ac859194229a60e4b52ae4d11c359d511bfea569499e108f65945d23c95374",
+    "AppLifecycleUI.swift": "b6060c6f19a66a2a2cc62f0ea1a7c0aacb5eb06619a2a490fd1e7b737fe4d602",
+    "AppLifecycleCLI.swift": "3b923df40849cb6d0ca5c737a10b90ed0ed0db0e8e3cbcfc2ce49357c764e66a",
+    "AppLifecycle.swift": "b022b11f3f47a88f4c06809330af14dd197fc4dbe73c91dd47c6cacba744a63f",
+    "ViewModel.swift": "30346dc9f36298e74e327f73fa69c680691195df01332f544a514ebc53cbe66c",
     "WriteHistory.swift": "d630bfe96cef9f8d3a0c4959387f8486ac057ba0b5c7bd817baa388091162438",
-    "Models.swift": "83807b71d61a8b02e8dd05cc584120c14bd4e1a933177357bd041940412f62d3",
-    "ContentView.swift": "7934e2be63fbf1522e476651a5f4a84934b4486881eafb08a2b60719642cd738",
-    "UnrevokeApp.swift": "bffbc52e07ce5b0298e238e46adf4bdfa1ea9bc46aae99847a95c81c10cfada3"
+    "Models.swift": "5c5cd326f0c86fad36cf466ca0bfce031f7d57c9052fea70091ec9ee77c88485",
+    "AppCommands.swift": "5830909f746aaedcb1fc96f50bb34d4af1d799e1f6cc0c1ba42495273bd19733",
+    "ContentView.swift": "f123714df6d637eda286f670767a8e2a29ab8a849b503aa9f5f4f7678442ca4d",
+    "UnrevokeApp.swift": "5968014a8a62f11328ad76ccd097ceb2e5ee0e8285d42498464dfab46e5b5048"
   },
-  "catalog_sha256": "7ba9b1c16c08dd8ee8dbf434fc86900f70f0b6e8297681319faf2f2eeecfdd34",
+  "catalog_sha256": "d50494b70081591a1dd1a6649910dad64d1311ad5251b70c48c4d88e5d55aa5f",
   "duration_seconds": 21,
   "files": {
-    "current-guide.mp4": "c70dc756d8058fe4a6748ecd3a8294ee8d580d68f51fee5f0345d723073d2a9d",
-    "current-unprotected.png": "5dd6d1fb5946843a535de0d69e7616a32d7dcf3d7949bd34e8987edfaf96a552",
-    "current-protected.png": "1a82dec48e02824bf33abaf900ab1044dc94b5f0c4de7133674dfbfde099d7bb",
+    "current-guide.mp4": "51c05ba6feb309341d2cf03b639c2e541a5aba4fd7ea7ca94802e7b883cae755",
+    "current-unprotected.png": "23dae9370f0a74553628f95aac3897d7f246e1fa17982724f3b4b7626d93e3a8",
+    "current-protected.png": "0b85c664f196dcf9dc0d84d993e97a0971909c7ab15b7bcc686c37c08dd1462f",
     "current-guide.vtt": "1947757cb374d9fbf5c79be8a28a345fab0d8229683c83fd579acafe8eb09a98",
-    "current-antiRevokeOnly.png": "0b778587fe907664aaa7bdd7f9b9530265acef74c3a88c9306934e9fc9d5a012"
+    "current-antiRevokeOnly.png": "3b6f97ebe8d70609b308d752df7089d5c298287c5b4076671f39a50b2d7e0fd8"
   }
 }

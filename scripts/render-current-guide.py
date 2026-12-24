@@ -108,9 +108,21 @@ cat "$UNREVOKE_GUIDE_FIXTURE"
 ''')
 engine.chmod(0o755)
 lane_module = Path(os.environ.get('SIM_LANE_MODULE', Path.home()/'Dev/tools/dev/lib/tools/macapp/ios/sim_lane.py'))
+# Fixture or caption edits need no new build: reuse the binary while its sources are byte-identical.
+stamp = WORK/'guide-build.json'
+wanted = {'sources': {p.name: SOURCE_HASHES[p.name] for p in PRODUCT_SOURCES},
+          'capture': hashlib.sha256((WORK/'Capture.swift').read_bytes()).hexdigest()}
+binary = APP/'Contents/MacOS/Guide'
+def cached():
+    if not (stamp.is_file() and binary.is_file()): return False
+    saved = json.loads(stamp.read_text())
+    return saved == {**wanted, 'binary': hashlib.sha256(binary.read_bytes()).hexdigest()}
 if lane_module.is_file():
     sys.path.insert(0, str(lane_module.parent))
     import sim_lane
+if cached():
+    pass
+elif lane_module.is_file():
     project = WORK/'GuideProject'
     (project/'Sources').mkdir(parents=True, exist_ok=True)
     shutil.rmtree(project/'Sources')
@@ -134,7 +146,8 @@ if lane_module.is_file():
     (APP/'Contents/MacOS/Guide').chmod(0o755)
 else:
     run('xcrun','swiftc','-parse-as-library',*PRODUCT_SOURCES,WORK/'Capture.swift','-o',APP/'Contents/MacOS/Guide')
-if not options.snapshots_only:
+stamp.write_text(json.dumps({**wanted, 'binary': hashlib.sha256(binary.read_bytes()).hexdigest()}))
+if not options.snapshots_only and not ((WORK/'caption').is_file() and (WORK/'caption').stat().st_mtime > (ROOT/'scripts/demo-caption.swift').stat().st_mtime):
     if lane_module.is_file():
         try:
             with sim_lane.BuildSlot('unrevoke guide captions', wait=0):
@@ -153,7 +166,7 @@ segments=[]; cues=['WEBVTT\n']; encoders=ThreadPoolExecutor(max_workers=3); enco
 def encode(image, overlay, segment):
     run('ffmpeg','-v','error','-loop','1','-i',image,'-loop','1','-i',overlay,'-filter_complex_threads','1','-filter_complex','[0:v]scale=620:640,pad=720:840:50:65:color=0xf6f8f3,setsar=1[body];[body][1:v]overlay=0:0:shortest=1[v]','-map','[v]','-t','7','-r','24','-an','-c:v','libx264','-threads',str(max(1, (os.cpu_count() or 1)//3)),'-preset','fast','-crf','20','-pix_fmt','yuv420p','-movflags','+faststart','-y',segment)
 for i,(state,title,line1,line2) in enumerate(scenes):
-    fixture={'overall':state,'build':'示例版本','app_path':str(target),'config_known':True,'config_targets':['revoke','update'],'running':False,'writable':True,'signature':'valid','sip':'enabled','entitlements_ok':True,'entitlement_key_count':15,'anti_revoke_keeptip':'pristine' if state=='unprotected' else 'patched','update_block':'notApplicable' if state=='antiRevokeOnly' else ('pristine' if state=='unprotected' else 'patched'),'update_source':'App Store' if state=='antiRevokeOnly' else 'config'}
+    fixture={'overall':state,'build':'示例版本','app_path':str(target),'config_known':True,'config_targets':['revoke','update'],'running':False,'writable':True,'install_channel':'appStore' if state=='antiRevokeOnly' else 'direct','host_arch':'arm64','arch_supported':True,'signature':'valid','sip':'enabled','entitlements_ok':True,'entitlement_key_count':15,'anti_revoke_keeptip':'pristine' if state=='unprotected' else 'patched','update_block':'notApplicable' if state=='antiRevokeOnly' else ('pristine' if state=='unprotected' else 'patched'),'update_source':'App Store' if state=='antiRevokeOnly' else 'config'}
     spec=WORK/f'{state}.json';spec.write_text(json.dumps(fixture,ensure_ascii=False))
     image=OUT/f'current-{state}.png'
     run(APP/'Contents/MacOS/Guide',image,ROOT/'icon/AppIcon.png','-AppleLanguages','(zh-Hans)','-AppleLocale','zh_CN','-weChatPath',target,'-secondWeChatPath',str(target)+'.second/WeChat2.app','-everProtected','NO',env={**ENV,'UNREVOKE_GUIDE_FIXTURE':str(spec),'UNREVOKE_GUIDE_TARGET':str(target)})
