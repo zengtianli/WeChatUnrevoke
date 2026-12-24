@@ -26,6 +26,8 @@ OUT.mkdir(parents=True, exist_ok=True)
 ENV = xcode_env()
 VERSION = plistlib.loads((ROOT / 'Info.plist').read_bytes())['CFBundleShortVersionString']
 SOURCE_HASHES = {p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in (ROOT/'Sources').glob('*.swift')}
+# Everything but the app's own @main: a hand-kept list breaks whenever a view starts using another file.
+PRODUCT_SOURCES = sorted(p for p in (ROOT/'Sources').glob('*.swift') if p.name != 'UnrevokeApp.swift')
 CATALOG = ROOT / 'Localizable.xcstrings'
 CATALOG_HASH = hashlib.sha256(CATALOG.read_bytes()).hexdigest()
 SOURCE_COMMIT = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
@@ -111,8 +113,10 @@ if lane_module.is_file():
     import sim_lane
     project = WORK/'GuideProject'
     (project/'Sources').mkdir(parents=True, exist_ok=True)
-    for name in ['Models.swift','Engine.swift','WriteHistory.swift','ViewModel.swift','AppCommandMode.swift','ContentView.swift']:
-        shutil.copyfile(ROOT/'Sources'/name, project/'Sources'/name)
+    shutil.rmtree(project/'Sources')
+    (project/'Sources').mkdir()
+    for path in PRODUCT_SOURCES:
+        shutil.copyfile(path, project/'Sources'/path.name)
     shutil.copyfile(WORK/'Capture.swift', project/'Sources/Capture.swift')
     shutil.copyfile(APP/'Contents/Info.plist', project/'Info.plist')
     spec = {'name':'Guide', 'targets':{'Guide':{'type':'application','platform':'macOS',
@@ -129,7 +133,7 @@ if lane_module.is_file():
     shutil.copyfile(Path(built['app_path'])/'Contents/MacOS/Guide', APP/'Contents/MacOS/Guide')
     (APP/'Contents/MacOS/Guide').chmod(0o755)
 else:
-    run('xcrun','swiftc','-parse-as-library',ROOT/'Sources/Models.swift',ROOT/'Sources/Engine.swift',ROOT/'Sources/WriteHistory.swift',ROOT/'Sources/ViewModel.swift',ROOT/'Sources/AppCommandMode.swift',ROOT/'Sources/ContentView.swift',WORK/'Capture.swift','-o',APP/'Contents/MacOS/Guide')
+    run('xcrun','swiftc','-parse-as-library',*PRODUCT_SOURCES,WORK/'Capture.swift','-o',APP/'Contents/MacOS/Guide')
 if not options.snapshots_only:
     if lane_module.is_file():
         try:
