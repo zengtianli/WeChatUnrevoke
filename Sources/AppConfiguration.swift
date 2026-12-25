@@ -180,11 +180,7 @@ final class AppConfiguration: NSObject, @unchecked Sendable {
                     // Local settings are read last: one changed while the cloud copy was being read belongs to this pass.
                     let local = try self.snapshot()
                     var merged: [String: Any]
-                    if pendingImport {
-                        // A deliberate import also wins before this device's first cloud connection. What wins is this
-                        // device as it stands now, not a replay of the file: a setting changed since is not put back.
-                        merged = local
-                    } else if let baseline {
+                    if let baseline {
                         // A temporarily absent/not-yet-downloaded cloud file is not deletion of all settings.
                         merged = Self.merge(local: local, cloud: lost?.recovered ?? remote ?? baseline.cloud, baseLocal: baseline.local, baseCloud: baseline.cloud)
                     } else if let remote {
@@ -192,6 +188,15 @@ final class AppConfiguration: NSObject, @unchecked Sendable {
                         // On the first connection, cloud wins existing fields; local-only explicit fields survive.
                         for (key, value) in remote { merged[key] = value }
                     } else { merged = local }
+                    if pendingImport {
+                        // A deliberate import also wins before this device's first cloud connection. What wins is this
+                        // device as it stands now, not a replay of the file: a setting changed since is not put back.
+                        // A file the import said nothing about is reconciled as usual: this device may simply not have
+                        // it, and taking that for a removal would clear it on every other device.
+                        let silent = self.silentInPendingImport()
+                        merged = merged.filter { Self.mentions([$0.key], anyOf: silent) }
+                        merged.merge(local.filter { !Self.mentions([$0.key], anyOf: silent) }) { _, own in own }
+                    }
                     merged = self.allowed(merged)
                     if remote == nil && merged.isEmpty {
                         self.publishStatus("iCloud 已开启，等待已有配置；空白配置不会覆盖云端")
@@ -234,7 +239,7 @@ final class AppConfiguration: NSObject, @unchecked Sendable {
     }
 
     /// Import/export are available independently of the cloud toggle.
-    func exportData() throws -> Data { try envelope(snapshot()) }
+    func exportData() throws -> Data { let values = try snapshot(); return try envelope(values, empty: emptyFiles(in: values)) }
 
     /// Returns the keys this version does not recognize (another version's export); they are skipped, the rest applies.
     @discardableResult
@@ -245,8 +250,8 @@ final class AppConfiguration: NSObject, @unchecked Sendable {
         try withLock {
             // Keep the intent across a failed/offline sync and restart; never ignore malformed cloud data.
             let previous = try? Data(contentsOf: importedURL)
-            try envelope(values).write(to: importedURL, options: .atomic)
-            do { try apply(values, backup: true) }
+            try envelope(values, empty: decoded.empty).write(to: importedURL, options: .atomic)
+            do { try apply(values, backup: true, keeping: silentFiles(decoded)) }
             catch {
                 if let previous { try? previous.write(to: importedURL, options: .atomic) }
                 else { try? FileManager.default.removeItem(at: importedURL) }
@@ -264,7 +269,8 @@ final class AppConfiguration: NSObject, @unchecked Sendable {
     /// `agreed`: the cloud file as another device last left it, before what this device wrote since.
     private struct Baseline { var local: [String: Any]; var cloud: [String: Any]; var agreed: [String: Any]? }
     /// One settings file split by this version's allowlist. Unknown keys are normal: versions rename and drop keys.
-    private struct Decoded { var known: [String: Any]; var unknown: [String: Any] }
+    /// `empty`: the files the exporting device has with none of their listed fields set.
+    private struct Decoded { var known: [String: Any]; var unknown: [String: Any]; var empty: [Int] }
 
     private func allowedKey(_ key: String) -> Bool {
         if key.hasPrefix("defaults.") { return defaultsKeys.contains(String(key.dropFirst("defaults.".count))) }
@@ -294,8 +300,28 @@ final class AppConfiguration: NSObject, @unchecked Sendable {
         return values
     }
 
-    private func envelope(_ values: [String: Any]) throws -> Data {
-        try Self.json(["version": 1, "product": productID, "values": values])
+    /// A product may write its file only once a setting is saved, so an export without any of a file's fields has two
+    /// readings: the file is not there (nothing to say about it), or its last setting was removed. `emptyFiles` states the
+    /// second. It stands beside `values`, where versions that do not know it never look. The cloud copy goes without it:
+    /// a sync pass compares with the baseline and sees a removal by itself.
+    private func envelope(_ values: [String: Any], empty: [Int] = []) throws -> Data {
+        var object: [String: Any] = ["version": 1, "product": productID, "values": values]
+        if !empty.isEmpty { object["emptyFiles"] = empty }
+        return try Self.json(object)
+    }
+    private static func mentions<Keys: Sequence>(_ keys: Keys, anyOf indices: [Int]) -> Bool where Keys.Element == String {
+        keys.contains { key in indices.contains { key.hasPrefix("file.\($0).") } }
+    }
+    private func emptyFiles(in values: [String: Any]) -> [Int] {
+        files.indices.filter { FileManager.default.fileExists(atPath: files[$0].url.path) && !Self.mentions(values.keys, anyOf: [$0]) }
+    }
+    /// Files an import says nothing about: they stay as they are. Exports made before `emptyFiles` read the same way.
+    private func silentFiles(_ decoded: Decoded) -> [Int] {
+        files.indices.filter { !decoded.empty.contains($0) && !Self.mentions(decoded.known.keys, anyOf: [$0]) }
+    }
+    private func silentInPendingImport() -> [Int] {
+        guard let data = try? Data(contentsOf: importedURL), let decoded = try? decode(data) else { return [] }
+        return silentFiles(decoded)
     }
 
     private func decode(_ data: Data) throws -> Decoded {
@@ -313,18 +339,20 @@ final class AppConfiguration: NSObject, @unchecked Sendable {
             let prefix = "file.\(index)."
             for (key, value) in values where key.hasPrefix(prefix) { try file.validateValue?(value);try file.validateField?(String(key.dropFirst(prefix.count)),value) }
         }
-        return Decoded(known: values, unknown: everything.filter { !allowedKey($0.key) })
+        return Decoded(known: values, unknown: everything.filter { !allowedKey($0.key) }, empty: object["emptyFiles"] as? [Int] ?? [])
     }
 
-    private func apply(_ values: [String: Any], backup: Bool) throws {
-        try withFileLocks { try applyLocked(values, backup: backup) }
+    /// `keeping`: files left alone even though `values` has none of their fields. Only an import has any; in a sync pass a
+    /// missing field is a removal.
+    private func apply(_ values: [String: Any], backup: Bool, keeping: [Int] = []) throws {
+        try withFileLocks { try applyLocked(values, backup: backup, keeping: keeping) }
     }
-    private func applyLocked(_ values: [String: Any], backup: Bool) throws {
+    private func applyLocked(_ values: [String: Any], backup: Bool, keeping: [Int]) throws {
         let before = try snapshot()
         guard !Self.equal(before, values) else { return }
         // Validate and prepare every file before touching any preferences or file.
         var writes: [(URL, Data, Data?)] = []
-        for (index, file) in files.enumerated() {
+        for (index, file) in files.enumerated() where !keeping.contains(index) {
             let exists = FileManager.default.fileExists(atPath: file.url.path)
             var object = exists ? try Self.readObject(file.url) : [:]
             let prefix = "file.\(index)."
@@ -341,7 +369,7 @@ final class AppConfiguration: NSObject, @unchecked Sendable {
         if backup {
             let destination = localDirectory.appendingPathComponent("Backups/" + UUID().uuidString, isDirectory: true)
             try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-            try envelope(before).write(to: destination.appendingPathComponent("settings.json"), options: .atomic)
+            try envelope(before, empty: emptyFiles(in: before)).write(to: destination.appendingPathComponent("settings.json"), options: .atomic)
             for (index, item) in writes.enumerated() { if let data = item.2 { try data.write(to: destination.appendingPathComponent("file-\(index).json"), options: .atomic) } }
         }
         applying = true
