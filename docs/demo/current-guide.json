@@ -1,7 +1,7 @@
 {
   "version": "1.0.18",
-  "recorded_at": "2026-12-25T01:37:30+08:00",
-  "source_commit": "1ae648bb53499b248d6fb5064dc24e5b7e3b4bc8",
+  "recorded_at": "2026-12-25T10:15:20+08:00",
+  "source_commit": "ea0ccbdf2d80bc2180496947380b4bbabc35bd25",
   "recording_scope": "working_tree",
   "method": "Current production ContentView and Chinese string catalog rendered offscreen with three fictional doctor states. The fixture allows only a read of its own state.",
   "source_sha256": {
@@ -9,7 +9,7 @@
     "AppShortcuts.swift": "2eb7faee80055b8364fb77e94c4cdb2e4bef80502279bb6e961026e4f5b832a0",
     "AppCommandMode.swift": "a9855b2d2e91580a6340f277f4acf80b56305d0e52ee2205e1250f22c491f5c0",
     "LaneSignal.swift": "6ef1e8e217636280641aff44a194e97d51993966ec0f7baedf7b430fa9498004",
-    "AppConfiguration.swift": "6ace0e4fd15dba9af30af5a00f3e493e62287195bd45432a7cd74a5d1fcc83e1",
+    "AppConfiguration.swift": "fc009700662eb848782b6fabc40e93a1cc91fc0079164d0a1d652070c3fdb97a",
     "ProductBasics.swift": "7b597ac41f1ac5526610a98c11458d6fbdf7ff991a7451a7e44b9bd4b150e108",
     "Engine.swift": "d4ac859194229a60e4b52ae4d11c359d511bfea569499e108f65945d23c95374",
     "AppLifecycleUI.swift": "b6060c6f19a66a2a2cc62f0ea1a7c0aacb5eb06619a2a490fd1e7b737fe4d602",
