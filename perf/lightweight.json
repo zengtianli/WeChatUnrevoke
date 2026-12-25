@@ -1,13 +1,13 @@
 {
   "product": "WeChatUnrevoke",
-  "version": "1.0.18 (212)",
+  "version": "1.0.18 (222)",
   "measured_at": "2026-12-25",
   "device": "Mac18,5 / Apple M6 / macOS 27.4",
   "size": {
     "download_bytes": 3985899,
     "download_mb": 3.8,
-    "installed_bytes": 6557696,
-    "installed_mb": 6.25,
+    "installed_bytes": 6574080,
+    "installed_mb": 6.27,
     "download_file": "WeChatUnrevoke-1.0.18.zip"
   },
   "compare": [],
@@ -950,30 +950,131 @@
         "installed_mb": 5.64,
         "download_file": "WeChatUnrevoke-1.0.13.zip"
       }
+    },
+    {
+      "section": "version",
+      "replaced_on": "2026-12-25",
+      "reason": "装机：安装了轻量化后的新构建",
+      "value": "1.0.18 (212)"
+    },
+    {
+      "section": "idle",
+      "version": "1.0.18 (212)",
+      "replaced_on": "2026-12-25",
+      "reason": "版本变化；仅本次实测可作为当前证据",
+      "value": {
+        "process": "/private/var/folders/6_/r0ygnj7s41g013d21kpwlph80000gp/T/sim-lane-mac.q5w3g6_i/WeChatUnrevoke.app",
+        "footprint_mb": 31.0,
+        "main_footprint_mb": 31.0,
+        "cpu_pct": 0.0,
+        "main_cpu_pct": 0.0,
+        "processes": [
+          {
+            "name": "main",
+            "cpu_pct": 0.0,
+            "footprint_peak_mb": 31.0
+          }
+        ],
+        "window_s": 60,
+        "settle_s": 45,
+        "measured_at": "2026-12-25",
+        "method": "App os_log 首屏就绪后，LSUIElement 隔离副本静置 45 秒；open -g -j 后台启动；带产品登记的启动参数 --background-measure -autoRepatch NO -everProtected NO，静置 45 秒后 measure.py idle <PID> --seconds 60 --with-helpers：内存为主进程 + WebKit/XPC 辅助进程 + 子进程同一时刻 phys_footprint 之和的峰值（活动监视器「内存」列同口径），CPU 为这些进程窗口内 CPU 时间增量之和 ÷ 墙钟；采样时本人在用电脑（被测 App 未在前台被使用，否则丢弃重采）",
+        "load": "负载均值 3.95 5.82 10.49；total = 10240.00M  used = 8791.81M  free = 1448.19M",
+        "owner_idle_s_at_start": 274
+      }
+    },
+    {
+      "section": "speed_gui",
+      "version": "1.0.18 (212)",
+      "replaced_on": "2026-12-25",
+      "reason": "版本变化；仅本次实测可作为当前证据",
+      "value": [
+        {
+          "key": "cold_launch_to_ready",
+          "label": "冷启动到首屏就绪",
+          "median_ms": 2067.0,
+          "runs": 5,
+          "ready_signal": "os_log",
+          "headline": true,
+          "raw_ms": [
+            2049.0,
+            2067.0,
+            2109.0,
+            1982.0,
+            2086.0
+          ],
+          "method": "sim_lane.run_mac_quiet：LSUIElement 隔离副本；open -g -j -n -> App os_log lane-ready（首屏数据与布局完成）；5 次中位数"
+        }
+      ]
+    },
+    {
+      "section": "runtime_measurement",
+      "version": "1.0.18 (212)",
+      "replaced_on": "2026-12-25",
+      "reason": "版本变化；仅本次实测可作为当前证据",
+      "value": {
+        "environment": "native",
+        "evidence": "/Users/tianli/Library/Caches/app-lightweight/measurement-candidates/e9bd59cd58f44295ad580a46d570bd41.raw.json",
+        "evidence_sha256": "7eae6f73808b1e0bbe0e85c54273d12851c3510aecaa5539627235bab15d6f25",
+        "input_sha256": "4292b475888afe2004295f17e909ceef58f9b13387d8ffac95304112a6092fc1",
+        "ready_signal": "os_log"
+      }
+    },
+    {
+      "section": "speed",
+      "version": "1.0.18 (212)",
+      "replaced_on": "2026-12-25",
+      "reason": "版本变化；仅本次实测可作为当前证据",
+      "value": {
+        "cold_launch_ms": 2067.0,
+        "runs": 5,
+        "ready_signal": "os_log",
+        "raw_ms": [
+          2049.0,
+          2067.0,
+          2109.0,
+          1982.0,
+          2086.0
+        ],
+        "method": "sim_lane.run_mac_quiet：LSUIElement 隔离副本；open -g -j -n -> App os_log lane-ready（首屏数据与布局完成）；5 次中位数"
+      }
+    },
+    {
+      "section": "size",
+      "version": "1.0.18 (212)",
+      "replaced_on": "2026-12-25",
+      "reason": "版本变化；旧安装包大小不沿用",
+      "value": {
+        "download_bytes": 3985899,
+        "download_mb": 3.8,
+        "installed_bytes": 6557696,
+        "installed_mb": 6.25,
+        "download_file": "WeChatUnrevoke-1.0.18.zip"
+      }
     }
   ],
   "measured_artifact": {
     "version": "1.0.18",
-    "build": "212",
-    "executable_sha256": "fb362d84d903f848dab4c342f8020739530a2723d97bc65874d1d01a572e8d2b"
+    "build": "222",
+    "executable_sha256": "585b4ae7ddab7b94263188a54e62bf063ff1a9d1e5eb472e80758008565a00c7"
   },
   "availability": {
     "local_unattended_engine": "verified",
     "verified_at": "2026-09-30",
     "note": "本机管理员已把免密规则刷新到已装引擎 738c112e…；2026-09-30 用 sudo -n 以 root 对 WeChat 4.x (269627) 的 APFS 副本执行 patch -v keeptip：防撤回与拦截更新均 applied、重签 codesign --verify --deep --strict 通过、doctor overall=protected；正在运行的微信未改动。"
   },
-  "env_note": "2026-12-25 主会话逐个顺序测量，负载均值 5.42 6.79 11.58；total = 10240.00M  used = 8791.81M  free = 1448.19M（开始时）；启动时间受负载影响，内存与 CPU 为进程自身数值",
-  "input_sha256": "4292b475888afe2004295f17e909ceef58f9b13387d8ffac95304112a6092fc1",
+  "env_note": "2026-12-25 主会话逐个顺序测量，负载均值 40.82 41.16 71.52；total = 11264.00M  used = 10618.25M  free = 645.75M（开始时）；启动时间受负载影响，内存与 CPU 为进程自身数值",
+  "input_sha256": "9f9c3f0ec42dd5c60cc99e86bc8afe131af446508bc09a2536a8860503199ecf",
   "speed": {
-    "cold_launch_ms": 2067.0,
+    "cold_launch_ms": 637.0,
     "runs": 5,
     "ready_signal": "os_log",
     "raw_ms": [
-      2049.0,
-      2067.0,
-      2109.0,
-      1982.0,
-      2086.0
+      1157.0,
+      816.0,
+      637.0,
+      546.0,
+      572.0
     ],
     "method": "sim_lane.run_mac_quiet：LSUIElement 隔离副本；open -g -j -n -> App os_log lane-ready（首屏数据与布局完成）；5 次中位数"
   },
@@ -981,45 +1082,46 @@
     {
       "key": "cold_launch_to_ready",
       "label": "冷启动到首屏就绪",
-      "median_ms": 2067.0,
+      "median_ms": 637.0,
       "runs": 5,
       "ready_signal": "os_log",
       "headline": true,
       "raw_ms": [
-        2049.0,
-        2067.0,
-        2109.0,
-        1982.0,
-        2086.0
+        1157.0,
+        816.0,
+        637.0,
+        546.0,
+        572.0
       ],
       "method": "sim_lane.run_mac_quiet：LSUIElement 隔离副本；open -g -j -n -> App os_log lane-ready（首屏数据与布局完成）；5 次中位数"
     }
   ],
   "idle": {
-    "process": "/private/var/folders/6_/r0ygnj7s41g013d21kpwlph80000gp/T/sim-lane-mac.q5w3g6_i/WeChatUnrevoke.app",
-    "footprint_mb": 31.0,
-    "main_footprint_mb": 31.0,
+    "process": "/private/var/folders/6_/r0ygnj7s41g013d21kpwlph80000gp/T/sim-lane-mac.jt1jm7b8/WeChatUnrevoke.app",
+    "footprint_mb": 32.0,
+    "main_footprint_mb": 32.0,
     "cpu_pct": 0.0,
     "main_cpu_pct": 0.0,
     "processes": [
       {
         "name": "main",
         "cpu_pct": 0.0,
-        "footprint_peak_mb": 31.0
+        "footprint_peak_mb": 32.0
       }
     ],
     "window_s": 60,
     "settle_s": 45,
     "measured_at": "2026-12-25",
-    "method": "App os_log 首屏就绪后，LSUIElement 隔离副本静置 45 秒；open -g -j 后台启动；带产品登记的启动参数 --background-measure -autoRepatch NO -everProtected NO，静置 45 秒后 measure.py idle <PID> --seconds 60 --with-helpers：内存为主进程 + WebKit/XPC 辅助进程 + 子进程同一时刻 phys_footprint 之和的峰值（活动监视器「内存」列同口径），CPU 为这些进程窗口内 CPU 时间增量之和 ÷ 墙钟；采样时本人在用电脑（被测 App 未在前台被使用，否则丢弃重采）",
-    "load": "负载均值 3.95 5.82 10.49；total = 10240.00M  used = 8791.81M  free = 1448.19M",
-    "owner_idle_s_at_start": 274
+    "method": "App os_log 首屏就绪后，LSUIElement 隔离副本静置 45 秒；open -g -j 后台启动；带产品登记的启动参数 --background-measure -autoRepatch NO -everProtected NO，静置 45 秒后 measure.py idle <PID> --seconds 60 --with-helpers：内存为主进程 + WebKit/XPC 辅助进程 + 子进程同一时刻 phys_footprint 之和的峰值（活动监视器「内存」列同口径），CPU 为这些进程窗口内 CPU 时间增量之和 ÷ 墙钟",
+    "load": "负载均值 11.91 29.60 62.58；total = 11264.00M  used = 10370.25M  free = 893.75M",
+    "owner_idle_s_at_start": 798
   },
+  "measured_under_load": "负载均值 40.82 41.16 71.52；total = 11264.00M  used = 10618.25M  free = 645.75M",
   "runtime_measurement": {
     "environment": "native",
-    "evidence": "/Users/tianli/Library/Caches/app-lightweight/measurement-candidates/e9bd59cd58f44295ad580a46d570bd41.raw.json",
-    "evidence_sha256": "7eae6f73808b1e0bbe0e85c54273d12851c3510aecaa5539627235bab15d6f25",
-    "input_sha256": "4292b475888afe2004295f17e909ceef58f9b13387d8ffac95304112a6092fc1",
+    "evidence": "/Users/tianli/Library/Caches/app-lightweight/measurement-candidates/1b298a4d338b4ae1a850f1873d677752.raw.json",
+    "evidence_sha256": "2a75d5819601bb2e714feecfebfeab60e19da4066162f90d671eaf23036ad584",
+    "input_sha256": "9f9c3f0ec42dd5c60cc99e86bc8afe131af446508bc09a2536a8860503199ecf",
     "ready_signal": "os_log"
   }
 }
