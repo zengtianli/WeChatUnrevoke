@@ -177,8 +177,10 @@ class SiteResourceContractTests(unittest.TestCase):
                 block = rest.partition("<!-- lightweight:end -->")[0]
                 local_scope = "本地验收构建" if name == "README.md" else "local acceptance build"
                 if local_scope in before:
-                    self.assertIn(data["version"], before)
-                    self.assertIn(release["version"], before)
+                    # The build number lives in the generated block (checked below): written here too, every automatic
+                    # re-measurement made this hand-written paragraph stale and the test red.
+                    self.assertIn(f"v{release['version']}", before)
+                    self.assertNotIn("历史实测" if name == "README.md" else "Historical measurements", before)
                 elif data["version"].split(" ")[0] != release["version"]:
                     self.assertIn("历史实测" if name == "README.md" else "Historical measurements", before)
                     self.assertIn(f"v{data['version']}", before)
