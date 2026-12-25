@@ -3,12 +3,13 @@
 
   scripts/install-local.py                       build → gate → install (wrapped by Chapter's build receipt
                                                  when available) → link ~/.local/bin/unrevoke → reopen in background
+  scripts/install-local.py --engine FILE         the same, with this already verified engine (signed, universal)
   scripts/install-local.py --install-staged APP  internal: the install step the receipt wrapper runs
 
-The installed engine (Contents/Resources/wechattweak) is reused byte for byte: a sudoers rule may pin its
-SHA-256, so a local reinstall must not swap it. Only the GUI and the command line are rebuilt. When a local
-Developer ID exists it signs the command line and the outer bundle (macOS keeps permissions across rebuilds);
-otherwise everything stays ad-hoc. The engine's own signature is never touched.
+The installed engine (Contents/Resources/wechattweak) is reused byte for byte unless --engine names another one:
+a sudoers rule may pin its SHA-256, so a plain reinstall must not swap it. Only the GUI and the command line are
+rebuilt. When a local Developer ID exists it signs the command line and the outer bundle (macOS keeps permissions
+across rebuilds); otherwise everything stays ad-hoc. The engine's own signature is never touched.
 """
 from __future__ import annotations
 
@@ -51,8 +52,11 @@ def identity() -> str:
     return "-"
 
 
-def build() -> Path:
-    engine = DEST / "Contents/Resources/wechattweak"
+def build(new_engine: Path | None = None) -> Path:
+    installed = DEST / "Contents/Resources/wechattweak"
+    engine = new_engine or installed
+    if new_engine and installed.is_file() and sha(new_engine) != sha(installed):
+        print(f"Engine changes: {sha(installed)} → {sha(new_engine)}; a sudoers rule pinning the old digest asks for a password again.")
     env = {**os.environ, "INSTALL_APP": "0", "CONFIG": "Release", "UNREVOKE_OUTPUT_APP": str(STAGED),
            "PYTHON": sys.executable}
     if engine.is_file():
@@ -68,7 +72,7 @@ def build() -> Path:
              "--preserve-metadata=identifier,entitlements,requirements,flags,runtime", str(STAGED)])
     run(["codesign", "--verify", "--deep", "--strict", str(STAGED)])
     if engine.is_file() and sha(STAGED / "Contents/Resources/wechattweak") != sha(engine):
-        raise SystemExit("✗ staged engine differs from the installed one; refusing to swap a digest-pinned engine")
+        raise SystemExit("✗ staged engine differs from the chosen one; refusing to swap a digest-pinned engine")
     run([str(STAGED / "Contents/Resources/bin/unrevoke"), "--version"], stdout=subprocess.DEVNULL)
     return STAGED
 
@@ -120,10 +124,13 @@ def main() -> int:
     if sys.argv[1:2] == ["--install-staged"]:
         install_staged(Path(sys.argv[2]))
         return 0
-    if sys.argv[1:]:
+    engine = None
+    if sys.argv[1:2] == ["--engine"] and len(sys.argv) == 3 and Path(sys.argv[2]).is_file():
+        engine = Path(sys.argv[2]).resolve()
+    elif sys.argv[1:]:
         print(__doc__)
         return 2
-    staged = build()
+    staged = build(engine)
     command = f"{shlex.quote(sys.executable)} {shlex.quote(str(Path(__file__).resolve()))} --install-staged {shlex.quote(str(staged))}"
     sop_python = Path.home() / "Dev/.venv/bin/python"
     if APP_SOP.is_file() and sop_python.is_file():
