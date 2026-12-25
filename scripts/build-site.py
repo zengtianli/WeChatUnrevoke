@@ -319,8 +319,11 @@ def main():
     if local_measurement(version, release_build, perf["PERF_VERSION"]):
         facts["measurement_scope"] = "local acceptance build"
         facts["release_download_bytes"] = download_bytes
-        facts["card_line"] = facts["card_line"].replace("<p class='collection-perf'>",
-            "<p class='collection-perf'>本地验收构建 " + escape(perf["PERF_VERSION"]) + " 实测 · ", 1)
+        # The shared line carries attributes on this tag (data-perf-version), so match the tag, not its bare text.
+        facts["card_line"], labelled = re.subn(r"(<p class='collection-perf'[^>]*>)",
+            lambda tag: tag.group(1) + "本地验收构建 " + escape(perf["PERF_VERSION"]) + " 实测 · ", facts["card_line"], count=1)
+        if labelled != 1:
+            raise SystemExit("facts.json card line has no collection-perf tag to label")
         facts["card_text"] = product_facts.card_text(facts["card_line"])
     product_facts.write(OUT, facts)
 
