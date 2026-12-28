@@ -20,7 +20,7 @@ For feedback and patch release notes, include WeChat's full version, build and i
 
 Real recordings: [Enable anti-recall](https://unrevoke.tianli.cyou/media/enable.mp4) · [Check and restore](https://unrevoke.tianli.cyou/media/restore.mp4) · [Complete tutorial](https://unrevoke.tianli.cyou/media/tutorial.mp4). Recorded with v1.0.4 and a WeChat build 269627 test copy. Independent scenes and shortened waits are labeled. See [recording notes](docs/demo/README.md).
 
-The repository guide uses the main window from a local v1.0.18 build. Three simulated states show how to recognize an unprotected installation, full protection and anti-recall alone. The website labels the version of its deployed guide. [Repository video](docs/demo/current-guide.mp4) · [Website video](https://unrevoke.tianli.cyou/media/current-guide.mp4)
+The repository guide uses the main window from a local v1.0.19 build. Three simulated states show how to recognize an unprotected installation, full protection and anti-recall alone. The website labels the version of its deployed guide. [Repository video](docs/demo/current-guide.mp4) · [Website video](https://unrevoke.tianli.cyou/media/current-guide.mp4)
 
 WeChatUnrevoke reads your WeChat build and lets you manage patches through a native interface. The embedded [WeChatTweak engine](https://github.com/zengtianli/WeChatTweak) performs the work and determines protection status.
 
@@ -35,7 +35,7 @@ WeChatUnrevoke reads your WeChat build and lets you manage patches through a nat
 
 **No activation codes, no need to disable SIP, no kernel extension or persistent root helper.** Native SwiftUI with an embedded Swift CLI; no Python runtime. Patch configuration can update online; engine and interface changes still require app updates.
 
-The figures below come from a local acceptance build (its version and build number appear under the table), not the public v1.0.18 download: the version number is the same, the executable digest is not. They use an LSUIElement copy of this Mac's installed GUI with read-only WeChat checks and offscreen rendering, and describe that installed GUI only; the table's download size comes separately from the current official Release ZIP, and their installed sizes must not be conflated. The version, device and date appear under the table, with original measurements in `perf/lightweight.json`. The download page also reads unpacked file sizes from the SHA256-verified current release ZIP.
+The figures below come from a local acceptance build (its version and build number appear under the table), not the public v1.0.19 download: they were measured on v1.0.18, and the new version has not been measured yet. They use an LSUIElement copy of this Mac's installed GUI with read-only WeChat checks and offscreen rendering, and describe that installed GUI only; the table's download size comes separately from the current official Release ZIP, and their installed sizes must not be conflated. The version, device and date appear under the table, with original measurements in `perf/lightweight.json`. The download page also reads unpacked file sizes from the SHA256-verified current release ZIP.
 
 <!-- lightweight:start -->
 ## Resource use
