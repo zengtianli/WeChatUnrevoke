@@ -16,7 +16,7 @@ class ReleaseManifestTests(unittest.TestCase):
         declaration = next(node for node in ast.parse(gate).body
                            if isinstance(node, ast.Assign) and node.targets[0].id == "allowed")
         approved = sorted(ast.literal_eval(declaration.value))
-        self.assertEqual(len(approved), 18)
+        self.assertEqual(len(approved), 20)  # 2026-11-24 起多了中英两份显示名 InfoPlist.strings
         # The agent command line ships inside the bundle.
         self.assertIn("WeChatUnrevoke.app/Contents/Resources/bin/unrevoke", approved)
         localized = [f"WeChatUnrevoke.app/Contents/Resources/{lang}.lproj/Localizable.strings"
