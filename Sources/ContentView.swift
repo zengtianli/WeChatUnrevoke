@@ -45,7 +45,7 @@ struct ContentView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ScrollView {
+            ScrollViewReader { proxy in ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     HStack(spacing: 10) {
                         Image(nsImage: NSImage(named: NSImage.applicationIconName) ?? NSImage())
@@ -62,19 +62,23 @@ struct ContentView: View {
                         .help(String(localized: "Installation tutorials and help"))
                         .accessibilityLabel(String(localized: "Installation tutorials and help"))
                     }
-                    statusCard
+                    statusCard.id(MainWindowPlace.status)
                     if let error = model.errorMessage { errorBox(error) }
                     if model.status?.overall == .unsupportedBuild, case .failed(let reason)? = model.configRefresh {
                         errorBox(L.err_configRefresh(reason))
                     }
                     if showsVariantPicker { variantPicker }
-                    detailsSection
-                    secondSection
-                    guardSection
+                    detailsSection.id(MainWindowPlace.details)
+                    secondSection.id(MainWindowPlace.second)
+                    guardSection.id(MainWindowPlace.guarding)
                 }
                 .padding(24)
             }
             .topScrollAnchorIfAvailable()
+            .onAppear { if automaticallyStart { goToPlace(proxy) } }
+            .onReceive(NotificationCenter.default.publisher(for: MainWindowPlace.requested)) { _ in
+                if automaticallyStart { goToPlace(proxy) }
+            } }
             Divider()
             footer
         }
@@ -108,6 +112,13 @@ struct ContentView: View {
         }
         .overlay(alignment: .bottom) { toastView }
         .animation(.easeInOut(duration: 0.18), value: model.status)
+    }
+
+    /// Where the guide's "Try It" leads: details open, the part asked for at the top.
+    private func goToPlace(_ proxy: ScrollViewProxy) {
+        guard let place = MainWindowPlace.take() else { return }
+        if place == .details { detailsOverride = true }
+        DispatchQueue.main.async { withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(place, anchor: place == .status ? .bottom : .top) } }
     }
 
     private func handleReapplyNotification() {
@@ -910,6 +921,20 @@ enum NativeUISelfTest {
             try png.write(to: URL(fileURLWithPath: output).appendingPathComponent(name + ".png"))
             captures.append(["file": name + ".png", "width": bitmap.pixelsWide, "height": bitmap.pixelsHigh, "bytes": png.count])
         }
+
+        // The first-run guide: the shared checks, and every card leads to the part of the window it names.
+        AppGuide.content = FirstRun.guide
+        AppGuide.offscreen = true
+        checks.merge(AppGuide.selfTest()) { $1 }
+        checks["guide_every_step_can_be_tried"] = FirstRun.guide.steps.allSatisfy { $0.action != nil }
+        checks["guide_asks_for_notifications_only"] = FirstRun.guide.permissions.map(\.id) == ["notifications"] && !FirstRun.guide.permissions.contains(where: \.needed)
+        let realPresence = AppPresence.shared
+        AppPresence.shared = presence
+        let opens = openedMain
+        checks["guide_steps_reach_their_place"] = FirstRun.guide.steps.map { step -> MainWindowPlace? in step.action?(); return MainWindowPlace.take() }
+            == [.status, .details, .guarding, .second] && openedMain == opens + 4
+        AppPresence.shared = realPresence
+        for _ in 0..<100 where model.isBusy { try await Task.sleep(nanoseconds: 10_000_000) }
 
         checks["no_visible_or_key_windows_after_keys"] = !window.isVisible && !window.isKeyWindow
             && NSApplication.shared.windows.allSatisfy { !$0.isVisible && !$0.isKeyWindow }

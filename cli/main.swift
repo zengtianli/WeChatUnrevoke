@@ -1180,7 +1180,7 @@ shortcuts 与共享层（config status|export|import|sync|language、update）�
   去下载微信                在浏览器打开 mac.weixin.qq.com；下载并重装微信要本人做
   安装教程与使用帮助        在浏览器打开 https://unrevoke.tianli.cyou/
   管理员密码授权框          系统弹窗要真人输入密码；已有免密规则时用 patch、restore 的 --sudo
-  通知授权                  打开「微信更新后自动打回补丁」时系统询问是否允许通知，要真人点
+  通知授权                  首次引导里点「允许」、或打开「微信更新后自动打回补丁」时系统询问是否允许通知，要真人点
   设置…                     打开「设置」窗口（⌘,）；窗口里的当前版本用 unrevoke version 读
   界面语言改后「立即重新打开」  只是把开着的界面退出再打开让新语言生效；语言本身用 config language set 改，下次打开就生效
   显示位置改后「立即重新打开」  只是把开着的界面退出再打开；显示位置本身用 settings set show-in 改，下次打开就生效
@@ -1195,6 +1195,7 @@ shortcuts 与共享层（config status|export|import|sync|language、update）�
 命令入口：
   unrevoke login [status|on|off] [--json] [--dry-run] [--yes]
   unrevoke logs [--json]
+  unrevoke guide [status|reset|seen] [--json] | picture --out <图.png>   首次引导：看过没有、下次打开再弹一次
   unrevoke config status [--json]
   unrevoke config export -o <file> [--json]
   unrevoke config import <配置文件、文件夹或 ZIP/RAR/7z> --yes|--dry-run [--json]
@@ -1224,20 +1225,28 @@ status 只读；on/off 要 --yes，由同包主程序登记并回读。
 --dry-run 不登记。系统要求批准时只报告，不打开设置或弹窗。
 """
 
+/// 同包主程序：登录项和首次引导都要由它自己读写。
+func mainProgram(missing: String) -> String {
+    let executable = NSDictionary(contentsOfFile: contents + "/Info.plist")?["CFBundleExecutable"] as? String ?? "Unrevoke"
+    let program = contents + "/MacOS/" + executable
+    guard isExecutable(program) else { die("包内主程序不存在，\(missing)", Code.unavailable) }
+    return program
+}
+
+func forward(_ result: RunResult) -> Never {
+    if !result.out.isEmpty { FileHandle.standardOutput.write(Data(result.out.utf8)) }
+    if !result.err.isEmpty { FileHandle.standardError.write(Data(result.err.utf8)) }
+    exit(result.timedOut ? Code.busy : result.code)
+}
+
 func loginCommand(_ args: [String]) -> Never {
     let parsed = parse(args, flags: ["--json", "--dry-run", "--yes"], positionals: 1, help: loginHelp)
     let verb = parsed.positionals.first ?? "status"
     guard ["status", "on", "off"].contains(verb) else {
         usageError("login 只接受 status、on 或 off", json: parsed.json, help: loginHelp)
     }
-    let executable = NSDictionary(contentsOfFile: contents + "/Info.plist")?["CFBundleExecutable"] as? String ?? "Unrevoke"
-    let program = contents + "/MacOS/" + executable
-    guard isExecutable(program) else { die("包内主程序不存在，无法读取或登记登录项", Code.unavailable) }
     let forwarded = ["--login", verb] + ["--json", "--dry-run", "--yes"].filter(parsed.flags.contains)
-    let result = run(program, forwarded, timeout: 30)
-    if !result.out.isEmpty { FileHandle.standardOutput.write(Data(result.out.utf8)) }
-    if !result.err.isEmpty { FileHandle.standardError.write(Data(result.err.utf8)) }
-    exit(result.timedOut ? Code.busy : result.code)
+    forward(run(mainProgram(missing: "无法读取或登记登录项"), forwarded, timeout: 30))
 }
 
 let logsHelp = """
@@ -1467,6 +1476,23 @@ func versionCommand(_ args: [String]) -> Never {
     exit(Code.ok)
 }
 
+let guideHelp = """
+unrevoke guide — 首次引导：第一次打开界面自己弹出，帮助菜单 → 首次引导随时再看
+用法：unrevoke guide [status|reset|seen] [--json]
+      unrevoke guide picture --out <图.png> [--json]
+  status   看过没有、有哪几张功能卡、要的权限（只读）
+  reset    下次打开界面时再弹一次
+  seen     记成看过，不再自己弹
+  picture  画成图，不上屏；APP_LIFECYCLE_LANGUAGE=en 画英文的
+由同包主程序读写，界面和命令看的是同一份记录。
+"""
+
+func guideCommand(_ args: [String]) -> Never {
+    if args.contains("--help") || args.contains("-h") { print(guideHelp); exit(Code.ok) }
+    let result = run(mainProgram(missing: "无法读取首次引导"), ["guide"] + args, timeout: 30)
+    forward(result)
+}
+
 func lifecycleCommand(_ verb: String, _ args: [String]) -> Int32 {
     UnrevokeLifecycle.run([verb] + args, executableURL: URL(fileURLWithPath: executablePath()), defaultsDomain: prefsDomain)
 }
@@ -1518,6 +1544,10 @@ registry.mounts = [
         "options": ["软件更新：自动检查更新", "软件更新：检查间隔", "软件更新：自动下载新版",
                     "软件更新：空闲时自动安装", "软件更新：跳过此版", "软件更新：明天提醒"]
     ], subs: [.init("install", .write)], run: { lifecycleCommand("update", $0) }),
+    .init("guide", .read, "首次引导", features: [
+        "": ["首次引导（第一次打开自己弹出，帮助菜单随时再看）"],
+        "reset": ["首次引导下次打开再弹一次"]
+    ], subs: [.init("reset", .write), .init("seen", .write), .init("picture", .write)], run: { guideCommand($0) }),
     .init("version", .read, "查看版本", features: ["": ["当前版本（「设置」窗口标题行）"]],
           aliases: ["--version", "-V"], run: { versionCommand($0) })
 ]

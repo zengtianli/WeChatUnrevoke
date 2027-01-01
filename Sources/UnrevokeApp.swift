@@ -20,7 +20,10 @@ extension Notification.Name {
 enum UnrevokeEntry {
     static func main() {
         let words = Array(CommandLine.arguments.dropFirst())
-        if let code = ProductLifecycle.commandMode(words) {
+        if AppGuide.handles(words.first) { // `unrevoke guide …`, forwarded by the command inside the bundle
+            AppGuide.content = FirstRun.guide
+            exit(AppGuide.run(words, command: "unrevoke"))
+        } else if let code = ProductLifecycle.commandMode(words) {
             exit(code)
         } else if let code = AppCommandMode.run(arguments: words) {
             exit(code)
@@ -256,6 +259,8 @@ final class UnrevokeAppDelegate: NSObject, NSApplicationDelegate, UNUserNotifica
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        AppGuide.content = FirstRun.guide
+        AppGuide.offscreen = LaneSignal.quiet
         let configuration = ProductLifecycle.makeConfiguration()
         ProductSettings.install(configuration: configuration)
         AppLifecycleCLI.follow(configuration)
@@ -266,6 +271,8 @@ final class UnrevokeAppDelegate: NSObject, NSApplicationDelegate, UNUserNotifica
         guard !LaneSignal.quiet else { return }
         AppPresence.shared.openMainWindow = { [weak self] in self?.showMainWindow?() }
         AppPresence.shared.follow()
+        // Opened at login or in the background, the guide waits until its owner comes to the app.
+        AppGuide.showOnFirstLaunch(over: nil)
         guard Self.launchedAtLogin else { return }
         // No window comes up at login, so nothing else would start the checks "Start at login" is there for.
         AppModel.shared.start(for: .login)
@@ -357,6 +364,11 @@ private struct MainWindowCommands: Commands {
         let action = openWindow
         let _ = delegate.showMainWindow = { action(id: "main") }
         CommandGroup(replacing: .newItem) {}
+        CommandGroup(replacing: .help) { // the system's own item opens nothing
+            ForEach(AppGuide.helpMenuItems(), id: \.title) { item in
+                Button(item.title) { NSApp.sendAction(item.action!, to: item.target, from: item) }
+            }
+        }
     }
 }
 

@@ -756,7 +756,7 @@ class DispatcherBehaviourTests(unittest.TestCase):
         self.assertEqual((code, body["ok"], body["manifest"]), (0, True, 1))
         mounts = {item["command"]: item for item in body["commands"] if item.get("mounted")}
         self.assertEqual(set(mounts), {"doctor", "versions", "patch", "restore", "settings", "login",
-                                       "logs", "config", "second", "shortcuts", "update", "version"})
+                                       "logs", "config", "second", "shortcuts", "update", "guide", "version"})
         self.assertEqual(mounts["patch"]["kind"], "write")
         self.assertIn({"name": "补齐", "command": "unrevoke patch"}, body["features"])
         self.assertEqual(self.cli_json("--version"), self.cli_json("version"))
@@ -847,6 +847,16 @@ class DispatcherBehaviourTests(unittest.TestCase):
         write(program, f"#!{sys.executable}\nimport json,sys\nprint(json.dumps({{'ok':True,'argv':sys.argv[1:]}}))\n", 0o755)
         code, value = self.cli_json("login", "on", "--yes", "--dry-run")
         self.assertEqual((code, value["argv"]), (0, ["--login", "on", "--json", "--dry-run", "--yes"]))
+        self.assertEqual(self.engine_calls(), [])
+
+    def test_guide_is_answered_by_the_same_bundle_main_program(self):
+        program = self.cli.parents[2] / "MacOS/Unrevoke"
+        program.parent.mkdir(exist_ok=True)
+        write(program, f"#!{sys.executable}\nimport json,sys\nprint(json.dumps({{'ok':True,'argv':sys.argv[1:]}}))\nsys.exit(2 if 'bad' in sys.argv else 0)\n", 0o755)
+        self.assertEqual(self.cli_json("guide")[1]["argv"], ["guide", "--json"])
+        self.assertEqual(self.cli_json("guide", "status")[1]["argv"], ["guide", "status", "--json"])
+        self.assertEqual(self.cli_run("guide", "bad").returncode, 2)   # the program's own exit code comes back
+        self.assertIn("帮助菜单", self.cli_run("guide", "--help").stdout)
         self.assertEqual(self.engine_calls(), [])
 
     def test_main_dispatcher_routes_portable_config_and_update_to_shared_layer(self):

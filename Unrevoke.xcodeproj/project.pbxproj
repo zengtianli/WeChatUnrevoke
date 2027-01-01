@@ -8,6 +8,8 @@
 
 /* Begin PBXBuildFile section */
 		BF0000000000000000000121 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = BF0000000000000000000221 /* Localizable.xcstrings */; };
+		BF0000000000000000000131 /* AppGuide.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF0000000000000000000231 /* AppGuide.swift */; };
+		BF0000000000000000000132 /* FirstRun.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF0000000000000000000232 /* FirstRun.swift */; };
 		BF0000000000000000000119 /* AppShortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF0000000000000000000219 /* AppShortcuts.swift */; };
 		BF0000000000000000000120 /* ProductBasics.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF0000000000000000000220 /* ProductBasics.swift */; };
 		BF0000000000000000000115 /* AppLifecycleCLI.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF0000000000000000000215 /* AppLifecycleCLI.swift */; };
@@ -28,6 +30,8 @@
 
 /* Begin PBXFileReference section */
 		BF0000000000000000000221 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
+		BF0000000000000000000231 /* AppGuide.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppGuide.swift; sourceTree = "<group>"; };
+		BF0000000000000000000232 /* FirstRun.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirstRun.swift; sourceTree = "<group>"; };
 		BF0000000000000000000219 /* AppShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppShortcuts.swift; sourceTree = "<group>"; };
 		BF0000000000000000000220 /* ProductBasics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductBasics.swift; sourceTree = "<group>"; };
 		BF0000000000000000000215 /* AppLifecycleCLI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLifecycleCLI.swift; sourceTree = "<group>"; };
@@ -84,6 +88,8 @@
 				BF0000000000000000000211 /* AppLifecycle.swift */,
 				BF0000000000000000000215 /* AppLifecycleCLI.swift */,
 				BF0000000000000000000216 /* ProductLifecycle.swift */,
+				BF0000000000000000000231 /* AppGuide.swift */,
+				BF0000000000000000000232 /* FirstRun.swift */,
 				BF0000000000000000000219 /* AppShortcuts.swift */,
 				BF0000000000000000000220 /* ProductBasics.swift */,
 				BF0000000000000000000217 /* AppCommandMode.swift */,
@@ -174,6 +180,8 @@
 				BF0000000000000000000111 /* AppLifecycle.swift in Sources */,
 				BF0000000000000000000115 /* AppLifecycleCLI.swift in Sources */,
 				BF0000000000000000000116 /* ProductLifecycle.swift in Sources */,
+				BF0000000000000000000131 /* AppGuide.swift in Sources */,
+				BF0000000000000000000132 /* FirstRun.swift in Sources */,
 				BF0000000000000000000119 /* AppShortcuts.swift in Sources */,
 				BF0000000000000000000120 /* ProductBasics.swift in Sources */,
 				BF0000000000000000000117 /* AppCommandMode.swift in Sources */,

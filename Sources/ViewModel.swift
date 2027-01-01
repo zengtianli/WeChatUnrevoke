@@ -128,7 +128,6 @@ final class AppModel: ObservableObject {
         // 是在拿一个「大多数时候没变化」的更新，换掉整个首屏。
         Task {
             await refresh()
-            requestNotificationPermissionIfGuarding()
             if await updateConfig() == .updated {
                 toast = L.foot_configUpdated
                 await refresh()
@@ -737,8 +736,8 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// 自动重打缺省就是开的，用户不动开关就走不到 autoRepatch 的 didSet。所以在这台机器上
-    /// 打过补丁、自动重打又开着时补一次申请；系统只在从没问过时弹框，允许或拒绝过都直接返回。
+    /// 自动重打缺省就是开的，用户不动开关就走不到 autoRepatch 的 didSet。所以打完补丁、自动重打又开着时
+    /// 补一次申请；系统只在从没问过时弹框，允许或拒绝过都直接返回。启动时不在这里问：那是首次引导的事（FirstRun）。
     private func requestNotificationPermissionIfGuarding() {
         guard !readOnly, autoRepatch, defaults.bool(forKey: Keys.everProtected) else { return }
         Task { await requestNotificationPermission() }

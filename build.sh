@@ -13,7 +13,7 @@ set -euo pipefail
 DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$DIR"
 LIFECYCLE_VENDOR="${APP_LIFECYCLE_VENDOR:-$HOME/Dev/tools/dev/lib/tools/macapp/swift-shared/vendor-lifecycle.py}"
-if [ -f "$LIFECYCLE_VENDOR" ]; then python3 "$LIFECYCLE_VENDOR" --platform mac --cli --shortcuts --commands --target-source-dir "$DIR/Sources"; fi
+if [ -f "$LIFECYCLE_VENDOR" ]; then python3 "$LIFECYCLE_VENDOR" --platform mac --cli --shortcuts --commands --guide --target-source-dir "$DIR/Sources"; fi
 if [ "${BUILD_ONLY:-0}" = "1" ]; then INSTALL_APP=0; fi
 
 # 随仓检查，不依赖维护者的私有工具目录或 Homebrew 安装位置。
