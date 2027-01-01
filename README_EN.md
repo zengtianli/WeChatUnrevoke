@@ -35,7 +35,7 @@ WeChatUnrevoke reads your WeChat build and lets you manage patches through a nat
 
 **No activation codes, no need to disable SIP, no kernel extension or persistent root helper.** Native SwiftUI with an embedded Swift CLI; no Python runtime. Patch configuration can update online; engine and interface changes still require app updates.
 
-Historical measurements: the figures below describe v1.0.18 (222), not the current public v1.0.19; its memory, CPU, launch speed and installed footprint are not yet measured. They use an LSUIElement copy of this Mac's installed GUI with read-only WeChat checks and offscreen rendering, and describe that installed GUI only; the table's download size comes separately from the official v1.0.18 Release ZIP, and their installed sizes must not be conflated. The version, device and date appear under the table, with original measurements in `perf/lightweight.json`. The download page also reads unpacked file sizes from the SHA256-verified current release ZIP.
+The figures below come from a local acceptance build, not the public v1.0.19 download itself; its version, device and date appear under the table. They use an LSUIElement copy of this Mac's installed GUI with read-only WeChat checks and offscreen rendering, and describe that installed GUI only; the table's download size comes separately from the official Release ZIP, and their installed sizes must not be conflated. Original measurements are in `perf/lightweight.json`. The download page also reads unpacked file sizes from the SHA256-verified current release ZIP.
 
 <!-- lightweight:start -->
 ## Resource use

@@ -89,7 +89,8 @@ struct WriteFailureTests {
         precondition(both.onlyVariant == nil)
         precondition(legacy.multiInstance == nil && both.multiInstance == nil)
         reported["multi_instance"] = "patched"
-        precondition(try decoder.decode(DoctorStatus.self, from: JSONSerialization.data(withJSONObject: reported)).multiInstance == "patched")
+        let twice = try decoder.decode(DoctorStatus.self, from: JSONSerialization.data(withJSONObject: reported))
+        precondition(twice.multiInstance == "patched")
         // Started at login, the window stays away only where the menu bar icon is there instead.
         precondition(!AppPlacement.dock.startsWithoutWindow(atLogin: true))
         precondition([AppPlacement.menuBar, .both].allSatisfy { $0.startsWithoutWindow(atLogin: true) && !$0.startsWithoutWindow(atLogin: false) })
