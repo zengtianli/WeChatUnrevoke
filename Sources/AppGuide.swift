@@ -78,23 +78,36 @@ extension AppGuideContent.Permission {
     /// Telling another app what to do (Apple events): one question for each app. That app has to run to be asked about, so asking starts it in the background.
     static func automation(_ app: String, name: String, _ why: String, needed: Bool = false) -> Self {
         let id = "automation." + app
-        func ask(_ prompt: Bool) -> OSStatus {
-            var target = AEAddressDesc(); let bytes = Data(app.utf8)
-            guard bytes.withUnsafeBytes({ AECreateDesc(DescType(typeApplicationBundleID), $0.baseAddress, bytes.count, &target) }) == noErr else { return OSStatus(procNotFound) }
-            defer { AEDisposeDesc(&target) }
-            return AEDeterminePermissionToAutomateTarget(&target, AEEventClass(typeWildCard), AEEventID(typeWildCard), prompt)
-        }
+        func said() -> AppGuideContent.Access { AppGuide.defaults.bool(forKey: "appGuide.given." + id) ? .granted : .notAsked } // what it said last
         return .init(id: id, symbol: "applescript", title: t("Control \(name)", "控制\(name)"), why: why, needed: needed, pane: "Privacy_Automation", state: {
-            switch ask(false) { case noErr: AppGuide.defaults.set(true, forKey: "appGuide.given." + id); return .granted
-            case OSStatus(errAEEventNotPermitted): return .refused
-            case OSStatus(procNotFound): return AppGuide.defaults.bool(forKey: "appGuide.given." + id) ? .granted : .notAsked // not running: what it said last
-            default: return .notAsked }
+            // While the system's question is on screen every other look waits for its answer, so looking never happens on the main thread.
+            if !AppGuide.offscreen, looking.insert(app).inserted {
+                DispatchQueue.global().async {
+                    let answer = automationAnswer(app, false)
+                    DispatchQueue.main.async {
+                        looking.remove(app)
+                        switch answer { case noErr: AppGuide.defaults.set(true, forKey: "appGuide.given." + id); controls[app] = .granted
+                        case OSStatus(errAEEventNotPermitted): controls[app] = .refused
+                        case OSStatus(procNotFound): controls[app] = said() // not running
+                        default: controls[app] = .notAsked }
+                    }
+                }
+            }
+            return controls[app] ?? said()
         }, ask: {
-            func put() { DispatchQueue.global().async { _ = ask(true) } } // waits for the answer
+            func put() { DispatchQueue.global().async { _ = automationAnswer(app, true) } } // waits for the answer
             guard NSRunningApplication.runningApplications(withBundleIdentifier: app).isEmpty, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: app) else { return put() }
             let quietly = NSWorkspace.OpenConfiguration(); quietly.activates = false; quietly.hides = true
             NSWorkspace.shared.openApplication(at: url, configuration: quietly) { _, _ in put() }
         })
+    }
+    private static var controls: [String: AppGuideContent.Access] = [:], looking: Set<String> = []
+    /// The system's answer about controlling an app; with `prompt` it asks the owner. Tests put their own in.
+    static var automationAnswer: (_ app: String, _ prompt: Bool) -> OSStatus = { app, prompt in
+        var target = AEAddressDesc(); let bytes = Data(app.utf8)
+        guard bytes.withUnsafeBytes({ AECreateDesc(DescType(typeApplicationBundleID), $0.baseAddress, bytes.count, &target) }) == noErr else { return OSStatus(procNotFound) }
+        defer { AEDisposeDesc(&target) }
+        return AEDeterminePermissionToAutomateTarget(&target, AEEventClass(typeWildCard), AEEventID(typeWildCard), prompt)
     }
 }
 
