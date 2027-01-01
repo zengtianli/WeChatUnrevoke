@@ -26,8 +26,16 @@ OUT.mkdir(parents=True, exist_ok=True)
 ENV = xcode_env()
 VERSION = plistlib.loads((ROOT / 'Info.plist').read_bytes())['CFBundleShortVersionString']
 SOURCE_HASHES = {p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in (ROOT/'Sources').glob('*.swift')}
-# Everything but the app's own @main: a hand-kept list breaks whenever a view starts using another file.
-PRODUCT_SOURCES = sorted(p for p in (ROOT/'Sources').glob('*.swift') if p.name != 'UnrevokeApp.swift')
+# Every production file: a hand-kept list breaks whenever a view starts using another one. UnrevokeApp.swift also
+# holds types the views use (menu bar, notification names), so it goes in as a copy without its @main.
+APP_ENTRY = WORK / 'entry/UnrevokeApp.swift'
+APP_ENTRY.parent.mkdir(exist_ok=True)
+_entry = (ROOT/'Sources/UnrevokeApp.swift').read_text()
+if _entry.count('\n@main\n') != 1:
+    raise SystemExit('UnrevokeApp.swift must carry exactly one @main line')
+APP_ENTRY.write_text(_entry.replace('\n@main\n', '\n'))
+PRODUCT_SOURCES = sorted([p for p in (ROOT/'Sources').glob('*.swift') if p.name != APP_ENTRY.name] + [APP_ENTRY],
+                         key=lambda p: p.name)
 CATALOG = ROOT / 'Localizable.xcstrings'
 CATALOG_HASH = hashlib.sha256(CATALOG.read_bytes()).hexdigest()
 SOURCE_COMMIT = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
@@ -44,10 +52,6 @@ def run(*args, **kwargs):
 (WORK / 'Capture.swift').write_text(r'''
 import AppKit
 import SwiftUI
-extension Notification.Name {
-  static let consoleRefresh = Notification.Name("consoleRefresh")
-  static let unrevokePreferencesChanged = Notification.Name("UnrevokePreferencesChanged")
-}
 @main struct Capture {
   @MainActor static func main() {
     let app = NSApplication.shared

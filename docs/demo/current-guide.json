@@ -1,7 +1,7 @@
 {
-  "version": "1.0.19",
-  "recorded_at": "2026-12-28T18:50:55+08:00",
-  "source_commit": "40f4690d24e8ce114b8dc3e9c81dd7f8708e11ef",
+  "version": "1.0.20",
+  "recorded_at": "2027-01-01T22:49:27+08:00",
+  "source_commit": "6309d03a941ea7f01b832108d64e3403db87ccb3",
   "recording_scope": "working_tree",
   "method": "Current production ContentView and Chinese string catalog rendered offscreen with three fictional doctor states. The fixture allows only a read of its own state.",
   "source_sha256": {
@@ -10,25 +10,25 @@
     "AppCommandMode.swift": "a9855b2d2e91580a6340f277f4acf80b56305d0e52ee2205e1250f22c491f5c0",
     "LaneSignal.swift": "6ef1e8e217636280641aff44a194e97d51993966ec0f7baedf7b430fa9498004",
     "AppConfiguration.swift": "fc009700662eb848782b6fabc40e93a1cc91fc0079164d0a1d652070c3fdb97a",
-    "ProductBasics.swift": "7b597ac41f1ac5526610a98c11458d6fbdf7ff991a7451a7e44b9bd4b150e108",
+    "ProductBasics.swift": "a81ea083ba2c035817e640adeb6b67651ccfbee3712bb5fcf01bf10ef27d4df6",
     "Engine.swift": "d4ac859194229a60e4b52ae4d11c359d511bfea569499e108f65945d23c95374",
     "AppLifecycleUI.swift": "b6060c6f19a66a2a2cc62f0ea1a7c0aacb5eb06619a2a490fd1e7b737fe4d602",
     "AppLifecycleCLI.swift": "3b923df40849cb6d0ca5c737a10b90ed0ed0db0e8e3cbcfc2ce49357c764e66a",
     "AppLifecycle.swift": "b022b11f3f47a88f4c06809330af14dd197fc4dbe73c91dd47c6cacba744a63f",
-    "ViewModel.swift": "30346dc9f36298e74e327f73fa69c680691195df01332f544a514ebc53cbe66c",
+    "ViewModel.swift": "3634c08431bf0b0e12a7099a98e3d97a6538178d2fd7ffca3c75700f3ff679dd",
     "WriteHistory.swift": "d630bfe96cef9f8d3a0c4959387f8486ac057ba0b5c7bd817baa388091162438",
-    "Models.swift": "5c5cd326f0c86fad36cf466ca0bfce031f7d57c9052fea70091ec9ee77c88485",
+    "Models.swift": "53a342ed0b90e13dffd982dfa94a44d1f274a894db1d3dee916ba708e469d2a5",
     "AppCommands.swift": "5830909f746aaedcb1fc96f50bb34d4af1d799e1f6cc0c1ba42495273bd19733",
-    "ContentView.swift": "f123714df6d637eda286f670767a8e2a29ab8a849b503aa9f5f4f7678442ca4d",
-    "UnrevokeApp.swift": "5968014a8a62f11328ad76ccd097ceb2e5ee0e8285d42498464dfab46e5b5048"
+    "ContentView.swift": "5aceb06ea1f46aba3af01a46a9523159f9181659807bbb1d10260f0c3389a588",
+    "UnrevokeApp.swift": "748ee400d4332560cbe4c990d86233718b75c7a052ce94dc4870c9992f603794"
   },
-  "catalog_sha256": "d50494b70081591a1dd1a6649910dad64d1311ad5251b70c48c4d88e5d55aa5f",
+  "catalog_sha256": "b2db6f84c0862de4500231a9a45931c48792c81c627fac971d31eecf53427c58",
   "duration_seconds": 21,
   "files": {
-    "current-guide.mp4": "0d238feacdf58829c8a61f1a5f42ac5b082177bb73cfdd815b5674bbaa27fac1",
-    "current-unprotected.png": "8fb11d877437fa4716ba4c514de2144881bf777127d9a62ecd755c937699a79a",
-    "current-protected.png": "60ad808bc32f42bed7cc1d4ce7a8fa4d7fa5aac9a59266d6b951ce1d05380e6d",
+    "current-guide.mp4": "51c05ba6feb309341d2cf03b639c2e541a5aba4fd7ea7ca94802e7b883cae755",
+    "current-unprotected.png": "23dae9370f0a74553628f95aac3897d7f246e1fa17982724f3b4b7626d93e3a8",
+    "current-protected.png": "0b85c664f196dcf9dc0d84d993e97a0971909c7ab15b7bcc686c37c08dd1462f",
     "current-guide.vtt": "1947757cb374d9fbf5c79be8a28a345fab0d8229683c83fd579acafe8eb09a98",
-    "current-antiRevokeOnly.png": "189b02a5a62637597bf379c8673f39e74346a4cb8c98ad37a590f0797fa72963"
+    "current-antiRevokeOnly.png": "3b6f97ebe8d70609b308d752df7089d5c298287c5b4076671f39a50b2d7e0fd8"
   }
 }

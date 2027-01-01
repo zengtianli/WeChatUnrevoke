@@ -35,7 +35,7 @@
 
 [安装遇到拦截怎么办](https://unrevoke.tianli.cyou/#start) · [常见问题](https://unrevoke.tianli.cyou/#help)
 
-仓内导览取自 v1.0.19 本地构建的主界面，使用虚构状态依次展示未开启、完整生效和仅防撤回生效。线上导览版本见产品页标注。实际开启与还原操作可看 v1.0.4 在微信 build 269627 测试副本上的历史实录。[仓内导览](docs/demo/current-guide.mp4) · [录制与验证说明](docs/demo/README.md)
+仓内导览取自 v1.0.20 本地构建的主界面，使用虚构状态依次展示未开启、完整生效和仅防撤回生效。线上导览版本见产品页标注。实际开启与还原操作可看 v1.0.4 在微信 build 269627 测试副本上的历史实录。[仓内导览](docs/demo/current-guide.mp4) · [录制与验证说明](docs/demo/README.md)
 
 ## 把命令行留给引擎
 
@@ -55,7 +55,7 @@
 
 **免费开源，无激活码。无需关闭 SIP，无内核扩展，无常驻 root helper。** 原生 SwiftUI 前端，内嵌 Swift CLI，没有 Python 运行环境。补丁库可联网更新；引擎规则或界面有变化时仍需更新应用。
 
-以下实测来自本地验收构建，不是公开下载的 v1.0.19 安装包本身；版本、设备与日期见表下小字。运行指标的对象是本机安装 GUI 的 LSUIElement 隔离副本，只读检查微信状态并离屏绘制首屏，只描述此装机 GUI；表中下载大小独立取正式 Release ZIP，不能把两者的安装后占用混用。原始实测保留在 `perf/lightweight.json`；下载页另从经过 SHA256 校验的当前发行 ZIP 读取包内展开大小。
+以下实测来自本地验收构建，不是公开下载的 v1.0.20 安装包本身；版本、设备与日期见表下小字。运行指标的对象是本机安装 GUI 的 LSUIElement 隔离副本，只读检查微信状态并离屏绘制首屏，只描述此装机 GUI；表中下载大小独立取正式 Release ZIP，不能把两者的安装后占用混用。原始实测保留在 `perf/lightweight.json`；下载页另从经过 SHA256 校验的当前发行 ZIP 读取包内展开大小。
 
 <!-- lightweight:start -->
 ## 资源占用
@@ -96,7 +96,7 @@ xattr -dr com.apple.quarantine /Applications/WeChatUnrevoke.app
 
 若提示 **`You don’t have permission to save ... wechat.dylib`**、`Permission denied` 或 `Operation not permitted`，说明写文件被拒绝；即使日志已显示 `Matched config: build 269631`，也仍需处理写入权限。先到 **系统设置 → 隐私与安全性 → App 管理**，允许 **WeChatUnrevoke** 修改其他 App；没有条目时用 `+` 添加当前运行的 `WeChatUnrevoke.app`。完全退出并重开 WeChatUnrevoke，然后重试。**更新 WeChatUnrevoke 之后要重新授权一次**：本应用是 ad-hoc 签名，系统的这项授权只认授权时的那一版，更新后列表里的开关可能仍显示打开，写入却照样被拒；此时选中 WeChatUnrevoke 用 `−` 移除，再用 `+` 添加当前这份。使用 CLI 时应授权启动命令的终端应用。
 
-**App Store 版微信授权后仍被拒绝**（[#16](https://github.com/zengtianli/WeChatUnrevoke/issues/16)）：App Store 版的文件归系统管理员，只能以管理员身份写入，而给 WeChatUnrevoke 的 App 管理授权多半管不到这种写入，不必反复重新授权。请改用[官网版微信](https://mac.weixin.qq.com/)：先备份重要的聊天记录，退出微信，把「应用程序」里的微信移到废纸篓，安装官网版，再开启防撤回。
+**App Store 版微信授权后仍被拒绝**（[#16](https://github.com/zengtianli/WeChatUnrevoke/issues/16)）：App Store 版的文件归系统管理员，1.0.19 及以前只能用管理员身份去改，多半会被 macOS 拦住。1.0.20 起换了办法：先做好一份改过的微信，再一次换上去，不用管理员密码，原版留在旁边，点「还原微信」就换回来；系统问「App 管理」时允许即可。这条路目前只在仿 App Store 归属的副本上验过。升级后还是写不进去，就改用[官网版微信](https://mac.weixin.qq.com/)：先备份重要的聊天记录，退出微信，把「应用程序」里的微信移到废纸篓，安装官网版，再开启防撤回。
 
 管理员密码不能代替 App 管理授权。[Apple 的说明](https://support.apple.com/guide/mac-help/change-privacy-security-settings-on-mac-mchl211c911f/mac)中，该权限用于允许修改其他应用。相同报错也可能来自文件所有者、ACL 或锁定状态；授权后仍失败，请附上完整诊断报告，继续排查。v1.0.5 起应用会显示此指引，保留原始日志，并在权限失败后暂停本次运行的后台重试，直到你手动重试或重开应用；失败后仍会检查补丁的真实状态。
 
