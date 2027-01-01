@@ -173,7 +173,7 @@ enum AppGuide {
         // A sheet would lock the window the features are tried in, and keep the system's questions waiting.
         let free = !content.permissions.isEmpty || content.steps.contains { $0.action != nil }
         if !free, let window, window.isVisible { window.beginSheet(sheet); return }
-        sheet.styleMask.insert(.closable); sheet.level = .floating
+        sheet.styleMask.insert(.closable); sheet.level = .floating; sheet.delegate = Actions.shared
         sheet.contentView?.layoutSubtreeIfNeeded(); sheet.setContentSize(sheet.contentView?.fittingSize ?? sheet.frame.size); sheet.center()
         // An app started in the background shows it in front without taking the keyboard from whoever is typing.
         if NSApp.isHidden { NSApp.unhideWithoutActivation() }
@@ -187,20 +187,23 @@ enum AppGuide {
     }
     private static var watch: [NSObjectProtocol] = []
 
-    private static func close() {
+    static func close() {
         guard let sheet = presented else { return }
+        noted()
         if let parent = sheet.sheetParent { parent.endSheet(sheet); finish() } else { sheet.close() }
     }
-    /// The button, ⌘W and the red button all end here.
+    /// The button, ⌘W and the red button: the owner is done with it. The app quitting closes the window too (an update, or
+    /// the system reopening it after a permission was given); that says nothing about the owner, so the guide comes back.
+    private static func noted() { seen = true; offered = offered.union(content?.permissions.map(\.id) ?? []) }
     private static func finish() {
-        seen = true; offered = offered.union(content?.permissions.map(\.id) ?? [])
         watch.forEach(NotificationCenter.default.removeObserver); watch = []; presented = nil
     }
 
     // MARK: Help menu
 
-    private final class Actions: NSObject {
+    private final class Actions: NSObject, NSWindowDelegate {
         static let shared = Actions()
+        func windowShouldClose(_ sender: NSWindow) -> Bool { AppGuide.noted(); return true }
         @objc func manual() { AppGuide.openManual() }
         @objc func guide() { AppGuide.show(over: NSApp.mainWindow ?? NSApp.windows.first { $0.isVisible && $0.sheetParent == nil }) }
     }
