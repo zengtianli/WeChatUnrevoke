@@ -250,7 +250,11 @@ enum Key {
     static let everProtected = "everProtected"
     static let lastBuild = "lastBuild"
     static let weChatPath = "weChatPath"
+    static let showIn = "showIn"
 }
+
+/// 与 AppPlacement 的 rawValue 同名同序；dock 是缺省。
+let placements = ["dock", "menu-bar", "both"]
 
 /// PatchVariant 的 rawValue；keeptip 是界面缺省（引擎自己的缺省是 silent，所以调用引擎时总是显式传）。
 let variants = ["keeptip", "silent"]
@@ -481,10 +485,14 @@ let settingsHelp = """
 unrevoke settings — 界面偏好（与界面同一个偏好域、同键名、同缺省值）
 
 用法：
-  unrevoke settings [--json]                               只读：防撤回方式、自动重打、曾经保护过、上次看到的版本、目标微信
+  unrevoke settings [--json]                               只读：防撤回方式、自动重打、显示位置、曾经保护过、上次看到的版本、目标微信
   unrevoke settings set variant <keeptip|silent> [--json]  =「防撤回方式」选择器
   unrevoke settings set auto-repatch <on|off> [--json]     =「微信更新后自动打回补丁」开关
+  unrevoke settings set show-in <dock|menu-bar|both> [--json]  =「设置」里的「显示在」：只在 Dock、只在菜单栏、两处都有
 
+show-in 缺省 dock：关掉主窗口就停止检查。menu-bar、both 有菜单栏图标，关掉主窗口后自动重打照常检查；menu-bar 在
+窗口全关后离开 Dock。开着的界面从 menu-bar 改成 dock 或 both，要重新打开一次才完全生效，在那之前菜单栏图标一直在。
+这一项只存本机，不随导出配置和 iCloud 走。
 写入后通知开着的界面（与 config import 同一条通知）：主窗口与「设置」窗口随即改用新值，自动重打也按新值走；
 --json 的 notified 表示通知发出没有（值没变时不发）。
 「开机自动运行」用 unrevoke login，由同包主程序登记（SMAppService）；应用快捷键用 unrevoke shortcuts。
@@ -494,11 +502,13 @@ func settingsSnapshot() -> [String: Any] {
     let saved = savedPrefs()
     let savedVariant = (saved[Key.variant] as? String).flatMap { variants.contains($0) ? $0 : nil }
     let savedAuto = saved[Key.autoRepatch] as? Bool
+    let savedPlace = (saved[Key.showIn] as? String).flatMap { placements.contains($0) ? $0 : nil }
     let path = saved[Key.weChatPath] as? String
     return [
         "ok": true, "domain": prefsDomain,
         "variant": savedVariant ?? "keeptip", "variant_saved": savedVariant != nil,
         "auto_repatch": savedAuto ?? true, "auto_repatch_saved": savedAuto != nil,
+        "show_in": savedPlace ?? "dock", "show_in_saved": savedPlace != nil,
         "ever_protected": saved[Key.everProtected] as? Bool ?? false,
         "last_build": saved[Key.lastBuild] as? String ?? NSNull(),
         "wechat_path": path ?? defaultWeChatPath, "wechat_path_overridden": path != nil,
@@ -514,6 +524,7 @@ func settingsCommand(_ args: [String]) -> Never {
     func mark(_ saved: Any?) -> String { (saved as? Bool) == true ? "" : "（缺省）" }
     print("防撤回方式 variant          \(snapshot["variant"]!)\(mark(snapshot["variant_saved"]))")
     print("自动重打 autoRepatch         \((snapshot["auto_repatch"] as? Bool) == true ? "开" : "关")\(mark(snapshot["auto_repatch_saved"]))")
+    print("显示位置 showIn              \(snapshot["show_in"]!)\(mark(snapshot["show_in_saved"]))")
     print("曾经保护过 everProtected      \((snapshot["ever_protected"] as? Bool) == true ? "是" : "否")")
     print("上次看到的版本 lastBuild      \(snapshot["last_build"] as? String ?? "—")")
     print("目标微信 weChatPath          \(snapshot["wechat_path"]!)\((snapshot["wechat_path_overridden"] as? Bool) == true ? "（偏好改过）" : "（缺省）")")
@@ -526,7 +537,7 @@ func settingsSet(_ args: [String]) -> Never {
     let parsed = parse(args, flags: ["--json"], positionals: 2, help: settingsHelp)
     let json = parsed.json
     guard parsed.positionals.count == 2 else {
-        usageError("用法：settings set variant <keeptip|silent> 或 settings set auto-repatch <on|off>",
+        usageError("用法：settings set variant <keeptip|silent>、settings set auto-repatch <on|off> 或 settings set show-in <dock|menu-bar|both>",
                    json: json, help: settingsHelp)
     }
     let key = parsed.positionals[0], raw = parsed.positionals[1]
@@ -547,11 +558,16 @@ func settingsSet(_ args: [String]) -> Never {
         let old = before["auto_repatch"] as? Bool ?? true
         previous = old; value = flag; changed = old != flag
         if changed { setPref(flag, Key.autoRepatch) }
+    case "show-in":
+        guard placements.contains(raw) else { usageError("show-in 只能是 dock、menu-bar 或 both", json: json, help: settingsHelp) }
+        let old = before["show_in"] as? String ?? "dock"
+        previous = old; value = raw; changed = old != raw
+        if changed { setPref(raw, Key.showIn) }
     default:
-        usageError("可设置的只有 variant 与 auto-repatch", json: json, help: settingsHelp)
+        usageError("可设置的只有 variant、auto-repatch 与 show-in", json: json, help: settingsHelp)
     }
     let after = settingsSnapshot()
-    let readBack: Any? = key == "variant" ? after["variant"] : after["auto_repatch"]
+    let readBack: Any? = after[["auto-repatch": "auto_repatch", "show-in": "show_in"][key] ?? key]
     let verified = (readBack as? NSObject)?.isEqual(value) ?? false
     let gui = after["gui_running"] as? Bool ?? false
     let notified = verified && changed && announceToGUI()
@@ -562,7 +578,8 @@ func settingsSet(_ args: [String]) -> Never {
     result["gui_running"] = gui
     result["notified"] = notified
     result["note"] = gui && changed
-        ? (notified ? "界面开着：已通知它改用新值" : "界面开着，但没有发出通知（测试用的沙盒偏好域）") : NSNull()
+        ? (notified ? (key == "show-in" && previous as? String == "menu-bar"
+                       ? "界面开着：已通知它；重新打开 App 后完全生效，在那之前菜单栏图标还在" : "界面开着：已通知它改用新值") : "界面开着，但没有发出通知（测试用的沙盒偏好域）") : NSNull()
     if json { emit(result) } else if verified {
         print("\(key)：\(previous) → \(value)\(changed ? "（已写入 \(prefsDomain)）" : "（未变）")")
         if let note = result["note"] as? String { print(note) }
@@ -1106,14 +1123,14 @@ unrevoke — WeChatUnrevoke 命令行。界面给人用，命令行给 Agent 用
 只读（不写任何文件；读回当前状态用 doctor）：
   unrevoke doctor [--json] [-a <WeChat.app>]     体检：补丁状态、签名、SIP；缺省目标与界面相同
   unrevoke versions [--json] [-a <WeChat.app>]   当前微信版本与补丁库支持的版本
-  unrevoke settings [--json]                      界面偏好：防撤回方式、自动重打、目标微信
+  unrevoke settings [--json]                      界面偏好：防撤回方式、自动重打、显示位置、目标微信
   unrevoke config [--json]                        正在用的补丁库（联网缓存或随包）
   unrevoke shortcuts [status] [--json]            「设置」窗口的应用快捷键：开关、当前组合、可选组合
 \(AppLifecycleCLI.helpLanguage)
 写入（与界面按钮同一套前提；先用 --dry-run 看计划）：
   unrevoke patch [-a <app>] [--variant keeptip|silent] [--sudo] [--dry-run] [--json]   开启防撤回 / 补齐
   unrevoke restore --yes [-a <app>] [--sudo] [--dry-run] [--json]                     还原微信
-  unrevoke settings set variant <keeptip|silent> | auto-repatch <on|off> [--json]
+  unrevoke settings set variant <keeptip|silent> | auto-repatch <on|off> | show-in <dock|menu-bar|both> [--json]
   unrevoke config refresh [--dry-run] [--json]    联网更新补丁库（与界面启动时同一规则）
   unrevoke second [status|make|open|remove --yes] [--dry-run] [--json]   第二个微信（多开副本）：查看、创建/更新、打开、移除
   unrevoke second make --quit-second --yes | remove --yes --quit-second   副本正在运行时先请求它退出再继续（= 「退出第二个微信并继续」）
@@ -1132,8 +1149,8 @@ shortcuts 与共享层（config status|export|import|sync|language、update）�
                   update_block, update_source, verdict[, sparkle, next_command, is_copy]} 加 {bundle_id, is_main_wechat}；
                   overall 是唯一判决
   versions        {app_path, bundle_id, current_build, known, supported_builds, supported_count, config: {source, path}}
-  settings        {domain, variant, variant_saved, auto_repatch, auto_repatch_saved, ever_protected, last_build,
-                  wechat_path, wechat_path_overridden, gui_running}
+  settings        {domain, variant, variant_saved, auto_repatch, auto_repatch_saved, show_in, show_in_saved,
+                  ever_protected, last_build, wechat_path, wechat_path_overridden, gui_running}
   settings set    {domain, key, previous, value, changed, gui_running, notified, note}
   config          {source, path, entries, modified, cache: {path, exists, valid, entries, modified}, bundled: {同 cache},
                   remote_url}
@@ -1166,6 +1183,9 @@ shortcuts 与共享层（config status|export|import|sync|language、update）�
   通知授权                  打开「微信更新后自动打回补丁」时系统询问是否允许通知，要真人点
   设置…                     打开「设置」窗口（⌘,）；窗口里的当前版本用 unrevoke version 读
   界面语言改后「立即重新打开」  只是把开着的界面退出再打开让新语言生效；语言本身用 config language set 改，下次打开就生效
+  显示位置改后「立即重新打开」  只是把开着的界面退出再打开；显示位置本身用 settings set show-in 改，下次打开就生效
+  打开主窗口                菜单栏图标的菜单项：把主窗口调出来
+  退出                      菜单栏图标的菜单项（只在菜单栏时 ⌘Q 只关窗口）；正在写微信时等写完再退
   打开登录项设置…          开机自动运行已登记、系统还没放行时才出现；在系统设置「登录项」里允许要本人点，是否待放行用 login status 读
 界面有、命令暂缺：
   本构建提供以下入口；装机验收以 Chapter 当前登记和固定脚本为准：
@@ -1447,7 +1467,8 @@ registry.mounts = [
         "--quit-wechat": ["退出微信并继续（完成后重新打开微信）"]
     ], run: { writeCommand("patch", $0) }),
     .init("restore", .write, "还原微信", features: ["": ["还原微信"]], run: { writeCommand("restore", $0) }),
-    .init("settings", .read, "微信保护偏好", features: ["": ["防撤回方式", "微信更新后自动打回补丁"]],
+    .init("settings", .read, "微信保护偏好", features: ["": ["防撤回方式", "微信更新后自动打回补丁"],
+                                                      "set show-in": ["显示位置（只在 Dock、只在菜单栏、两处都有）"]],
           subs: [.init("set", .write)], run: { settingsCommand($0) }),
     .init("login", .read, "开机自动运行", features: ["": ["开机自动运行"]],
           subs: [.init("on", .write), .init("off", .write)], run: { loginCommand($0) }),
@@ -1487,7 +1508,10 @@ registry.reserved = [
     .init("通知授权", .human, "macOS 的通知授权需人工确认"),
     .init("设置…", .human, "打开应用的设置窗口（⌘,）"),
     .init("打开登录项设置…", .human, "打开系统设置并确认是否允许登录项"),
-    .init("界面语言改后「立即重新打开」", .human, "重新打开界面以应用新语言")
+    .init("界面语言改后「立即重新打开」", .human, "重新打开界面以应用新语言"),
+    .init("显示位置改后「立即重新打开」", .human, "重新打开界面以应用新的显示位置"),
+    .init("打开主窗口", .human, "菜单栏图标的菜单项：调出主窗口"),
+    .init("退出", .human, "菜单栏图标的菜单项：退出应用")
 ]
 
 let arguments = Array(CommandLine.arguments.dropFirst())

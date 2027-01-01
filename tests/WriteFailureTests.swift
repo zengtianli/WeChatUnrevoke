@@ -1,4 +1,18 @@
+import AppKit
 import Foundation
+
+/// Refuses every request: starting the checks also downloads the patch database, and a test must not.
+final class NoNetwork: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() { client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet)) }
+    override func stopLoading() {}
+}
+
+/// What NSWorkspace reports when WeChat quits; no such process exists.
+final class QuitWeChat: NSRunningApplication {
+    override var bundleIdentifier: String? { Engine.wechatBundleID }
+}
 
 // Runs the real AppModel -> Engine -> child-process path against an isolated CLI fixture.
 @main
@@ -535,6 +549,69 @@ struct WriteFailureTests {
         await open.periodicCheck()
         precondition(open.status?.running == true, "An open WeChat must not cost an engine run every minute")
         print("PASS: automatic reapply waits out WeChat's helper processes after a quit")
+
+        // Closing the main window stops the checks unless the menu bar icon is there. WeChat quitting is what the
+        // checks react to; a stopped model does not hear it.
+        URLProtocol.registerClass(NoNetwork.self)
+        func weChatQuits() {
+            NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didTerminateApplicationNotification, object: nil,
+                                                       userInfo: [NSWorkspace.applicationUserInfoKey: QuitWeChat()])
+        }
+        func patches() -> String { (try? String(contentsOf: reapplied, encoding: .utf8)) ?? "" }
+        func settled(_ done: () -> Bool) async throws {
+            for _ in 0..<300 where !done() { try await Task.sleep(nanoseconds: 10_000_000) }
+            try await Task.sleep(nanoseconds: 300_000_000)
+        }
+        func watched(_ watchers: [AppModel.Watcher]) async throws -> AppModel {
+            try? fm.removeItem(at: reapplied)
+            try Data(contentsOf: protected).write(to: fixture)
+            defaults.set(true, forKey: "everProtected")
+            let model = AppModel(confirmAction: { _, _, _ in preconditionFailure("A background check asked something") },
+                                 notifications: quiet, weChatIsOpen: { false })
+            for watcher in watchers { model.start(for: watcher) }
+            try await settled { model.status != nil && model.configRefresh != nil }
+            precondition(model.status?.overall == .protected && model.isWatching)
+            return model
+        }
+        let dockOnly = try await watched([.window])
+        precondition(!dockOnly.outlivesWindow)
+        dockOnly.stop()
+        precondition(!dockOnly.isWatching)
+        try doctor()
+        weChatQuits()
+        try await settled { false }
+        precondition(patches() == "" && dockOnly.status?.overall == .protected, "A closed window with no menu bar icon still checked")
+        dockOnly.start()   // opened again
+        try await settled { patches() == "patch\n" }
+        precondition(dockOnly.isWatching && patches() == "patch\n")
+        dockOnly.stop()
+
+        let resident = try await watched([.menuBar, .window])
+        precondition(resident.outlivesWindow)
+        resident.stop()    // the window closes
+        precondition(resident.isWatching, "Closing the window stopped the checks although the menu bar icon is there")
+        try doctor()
+        weChatQuits()
+        try await settled { resident.status?.overall == .protected && patches() != "" }
+        precondition(patches() == "patch\n" && resident.status?.overall == .protected, "writes: \(patches())")
+
+        // The three conditions hold with no window, too: no password, WeChat quit, patched here before.
+        func unattended(_ change: (inout [String: Any]) -> Void) async throws {
+            try? fm.removeItem(at: reapplied)
+            try doctor()
+            var object = try JSONSerialization.jsonObject(with: Data(contentsOf: fixture)) as! [String: Any]
+            change(&object)
+            try JSONSerialization.data(withJSONObject: object).write(to: fixture)
+            await resident.refresh()
+            precondition(patches() == "" && resident.status?.overall == .unprotected && !resident.isBusy, "writes: \(patches())")
+        }
+        try await unattended { $0["writable"] = false }
+        try await unattended { $0["running"] = true }
+        defaults.set(false, forKey: "everProtected")
+        try await unattended { _ in }
+        resident.stop(for: .menuBar)
+        precondition(!resident.isWatching)
+        print("PASS: the checks outlive the main window only while the menu bar icon is there, under the same three conditions")
 
         // The view cancels a toast's timer when the text changes; that must leave the new text up.
         let toasts = AppModel()

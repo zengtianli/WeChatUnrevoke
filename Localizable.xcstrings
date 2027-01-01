@@ -188,6 +188,23 @@
         }
       }
     },
+    "App icon": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App icon"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App 图标"
+          }
+        }
+      }
+    },
     "Application shortcuts": {
       "extractionState": "manual",
       "localizations": {
@@ -358,6 +375,40 @@
         }
       }
     },
+    "Checks continue after the main window closes, as long as the menu bar icon is there. Automatic reapplication requires a prior successful patch, WeChat to be quit, and no password. If you need to intervene, the app can notify you.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checks continue after the main window closes, as long as the menu bar icon is there. Automatic reapplication requires a prior successful patch, WeChat to be quit, and no password. If you need to intervene, the app can notify you."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "菜单栏图标在，关掉主窗口也照常检查。曾成功打过补丁、微信已退出且无需密码，才会自动补回。需要手动处理时，应用可发通知。"
+          }
+        }
+      }
+    },
+    "Checks continue after the main window closes; both icons stay.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checks continue after the main window closes; both icons stay."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关掉主窗口后检查照常进行，两处图标都在。"
+          }
+        }
+      }
+    },
     "Checks stop when the main window closes. While it’s open, automatic reapplication requires a prior successful patch, WeChat to be quit, and no password. If you need to intervene, the app can notify you.": {
       "extractionState": "manual",
       "localizations": {
@@ -371,6 +422,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "关闭主窗口后停止检查。主窗口开着时，曾成功打过补丁、微信已退出且无需密码，才会自动补回。需要手动处理时，应用可发通知。"
+          }
+        }
+      }
+    },
+    "Checks stop when the main window closes; the icon stays in the Dock.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checks stop when the main window closes; the icon stays in the Dock."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关掉主窗口就停止检查，图标留在 Dock。"
+          }
+        }
+      }
+    },
+    "Close the window and the icon leaves the Dock; checks continue. While a window is open the icon is in the Dock too. ⌘Q only closes windows; quit from the menu bar icon.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close the window and the icon leaves the Dock; checks continue. While a window is open the icon is in the Dock too. ⌘Q only closes windows; quit from the menu bar icon."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关掉窗口后 Dock 里不再显示，检查照常进行；开着窗口时 Dock 里也有图标。⌘Q 只关窗口，要退出点菜单栏图标。"
           }
         }
       }
@@ -558,6 +643,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "详情"
+          }
+        }
+      }
+    },
+    "Dock and menu bar": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dock and menu bar"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dock 和菜单栏都有"
+          }
+        }
+      }
+    },
+    "Dock only": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dock only"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只在 Dock"
           }
         }
       }
@@ -1021,6 +1140,23 @@
         }
       }
     },
+    "Menu bar only": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Menu bar only"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只在菜单栏"
+          }
+        }
+      }
+    },
     "Moved to the Trash. Its chat history was kept.": {
       "extractionState": "manual",
       "localizations": {
@@ -1259,6 +1395,23 @@
         }
       }
     },
+    "Open Main Window": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Main Window"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开主窗口"
+          }
+        }
+      }
+    },
     "Original engine verdict": {
       "extractionState": "manual",
       "localizations": {
@@ -1391,6 +1544,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "退出微信并还原"
+          }
+        }
+      }
+    },
+    "Quit WeChatUnrevoke": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quit WeChatUnrevoke"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "退出 WeChatUnrevoke"
           }
         }
       }
@@ -1616,6 +1786,23 @@
         }
       }
     },
+    "Reopen Now": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reopen Now"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "立即重新打开"
+          }
+        }
+      }
+    },
     "Requires no password, WeChat closed and prior protection. Restoring settings does not authorize patching.": {
       "extractionState": "manual",
       "localizations": {
@@ -1803,6 +1990,23 @@
         }
       }
     },
+    "Show in": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show in"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示在"
+          }
+        }
+      }
+    },
     "Sign in to another account at the same time. The second WeChat is a copy with its own login and chat history; it takes no extra disk space and the first WeChat is not changed.": {
       "extractionState": "manual",
       "localizations": {
@@ -1867,6 +2071,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "曾经有工具用错误的方式重签过它。这种状态下微信在开着 SIP 的机器上根本起不来，只能从 mac.weixin.qq.com 重装一次，再来打补丁。"
+          }
+        }
+      }
+    },
+    "Takes effect after the app reopens. Until then the menu bar icon stays and checks continue.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Takes effect after the app reopens. Until then the menu bar icon stays and checks continue."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新打开 App 后生效。在那之前菜单栏图标一直在，检查照常进行。"
           }
         }
       }
@@ -2211,6 +2432,23 @@
         }
       }
     },
+    "This build’s auto-updater can’t be blocked. Anti-recall is on. Keep the menu bar icon and enable reapplication after updates to check for patch loss.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This build’s auto-updater can’t be blocked. Anti-recall is on. Keep the menu bar icon and enable reapplication after updates to check for patch loss."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个版本的自动更新暂时拦不住，防撤回已生效。保留菜单栏图标并开启自动重打，应用才能检查补丁是否丢失。"
+          }
+        }
+      }
+    },
     "This build’s auto-updater can’t be blocked. Anti-recall is on. Keep this window open and enable reapplication after updates to check for patch loss.": {
       "extractionState": "manual",
       "localizations": {
@@ -2462,6 +2700,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "这里只核对版本；当前防撤回状态未检查。"
+          }
+        }
+      }
+    },
+    "WeChat %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WeChat %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "微信 %@"
           }
         }
       }

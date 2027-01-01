@@ -19,7 +19,7 @@ struct ContentView: View {
     private let automaticallyStart: Bool
 
     init() {
-        _model = StateObject(wrappedValue: AppModel())
+        _model = StateObject(wrappedValue: .shared)
         login = .shared
         automaticallyStart = true
     }
@@ -79,10 +79,15 @@ struct ContentView: View {
             footer
         }
         .frame(minWidth: 560, minHeight: 520)
-        .task { if automaticallyStart { model.start(); login.refresh() } }
+        .task {
+            guard automaticallyStart else { return }
+            model.start(); login.refresh()
+            // The model outlives the window: reopened, its status may already be here and not change.
+            if let status = model.status { ProductSettings.current?.showActiveVariant(status.activeVariant) }
+        }
         .onDisappear {
-            close()
-            if automaticallyStart { ProductSettings.current?.showActiveVariant(nil) }
+            close() // The checks go on while the menu bar icon is there.
+            if automaticallyStart, !model.isWatching { ProductSettings.current?.showActiveVariant(nil) }
         }
         .onChange(of: model.status) { status in
             if automaticallyStart { ProductSettings.current?.showActiveVariant(status?.activeVariant) }
@@ -147,7 +152,7 @@ struct ContentView: View {
                 // The blue button is the default button: Return presses it, like a click.
                 // Both go through AppModel.pressPrimary. "Restore WeChat" never takes Return.
                 if let primary = model.primaryAction {
-                    Button(primaryTitle(primary)) { model.pressPrimary(keyRepeat: Self.currentKeyIsRepeat) }
+                    Button(primary.title) { model.pressPrimary(keyRepeat: Self.currentKeyIsRepeat) }
                         .buttonStyle(.borderedProminent).controlSize(.large)
                         .keyboardShortcut(.defaultAction)
                         .disabled(!model.primaryEnabled)
@@ -167,27 +172,10 @@ struct ContentView: View {
         }
     }
 
-    private func primaryTitle(_ action: AppModel.PrimaryAction) -> String {
-        switch action {
-        case .protect: return L.btn_protect
-        case .repair: return L.btn_repair
-        case .downloadWeChat: return L.btn_reinstall
-        case .recheck: return L.btn_recheck
-        }
-    }
-
     /// Return held down: the system repeats the key. Only the first press counts.
     private static var currentKeyIsRepeat: Bool {
         guard let event = NSApp.currentEvent, event.type == .keyDown else { return false }
         return event.isARepeat
-    }
-
-    private struct Look {
-        let symbol: String
-        let tint: Color
-        let title: String
-        let subtitle: String
-
     }
 
     private var statusTitleColor: Color {
@@ -200,37 +188,7 @@ struct ContentView: View {
         }
     }
 
-    private var look: Look {
-        if model.checkIssue == .missingWeChat {
-            return Look(symbol: "exclamationmark.circle", tint: .orange, title: L.st_missing, subtitle: "")
-        }
-        if model.checkIssue == .failed {
-            return Look(symbol: "xmark.octagon.fill", tint: .red, title: L.st_checkFailed, subtitle: "")
-        }
-        switch model.status?.overall {
-        case .protected:
-            return Look(symbol: "checkmark.shield.fill", tint: .green, title: L.st_protected, subtitle: L.st_protectedSub)
-        case .antiRevokeOnly:
-            let sub = model.status?.updateBlock == "notApplicable" ? L.st_antiRevokeOnlySubAppStore : L.st_antiRevokeOnlySubUnavailable
-            return Look(symbol: "checkmark.shield", tint: .green, title: L.st_protected, subtitle: sub)
-        case .partial:
-            return Look(symbol: "exclamationmark.shield.fill", tint: .orange, title: L.st_partial, subtitle: L.st_partialSub)
-        case .unprotected:
-            return Look(symbol: "shield", tint: .orange, title: L.st_unprotected, subtitle: L.st_unprotectedSub)
-        case .unsupportedBuild:
-            let build = model.status?.build ?? "?"
-            let sub = model.status?.archSupported == false
-                ? L.st_unsupportedArchSub(build, model.status?.hostArch ?? "?")
-                : L.st_unsupportedSub(build)
-            return Look(symbol: "questionmark.circle", tint: .orange, title: L.st_unsupported, subtitle: sub)
-        case .brokenBundle:
-            return Look(symbol: "xmark.octagon.fill", tint: .red, title: L.st_broken, subtitle: L.st_brokenSub)
-        case .mixed:
-            return Look(symbol: "questionmark.diamond.fill", tint: .orange, title: L.st_mixed, subtitle: L.st_mixedSub)
-        case .none:
-            return Look(symbol: "hourglass", tint: .secondary, title: L.st_checking, subtitle: "")
-        }
-    }
+    private var look: StatusLook { model.look }
 
     private func errorBox(_ text: String) -> some View {
         HStack(alignment: .top, spacing: 10) {
@@ -372,7 +330,7 @@ struct ContentView: View {
     private var guardSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Toggle(L.guard_title, isOn: $model.autoRepatch)
-            Text(L.guard_note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(model.outlivesWindow ? L.guard_noteMenuBar : L.guard_note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             // Reads the system's login item every time; the same one as the switch in Settings.
             Toggle(L.guard_launchAtLogin, isOn: Binding(get: { login.isOn }, set: { login.set($0) }))
                 .padding(.top, 4)
@@ -421,6 +379,63 @@ struct ContentView: View {
     }
 }
 
+/// How one check result looks, in the main window's card and in the menu bar. Mapped from the engine's verdict only.
+struct StatusLook {
+    /// What the menu bar icon tells apart at a glance; it is a template image, so the shape carries it, not a colour.
+    enum Mark: String, CaseIterable {
+        case active, attention, notCovered, checking
+
+        var symbol: String {
+            switch self {
+            case .active: return "checkmark.shield.fill"
+            case .attention: return "exclamationmark.shield.fill"
+            case .notCovered: return "questionmark.circle"
+            case .checking: return "shield"
+            }
+        }
+    }
+    let mark: Mark
+    let symbol: String
+    let tint: Color
+    let title: String
+    let subtitle: String
+}
+
+extension AppModel {
+    var look: StatusLook {
+        if checkIssue == .missingWeChat {
+            return StatusLook(mark: .attention, symbol: "exclamationmark.circle", tint: .orange, title: L.st_missing, subtitle: "")
+        }
+        if checkIssue == .failed {
+            return StatusLook(mark: .attention, symbol: "xmark.octagon.fill", tint: .red, title: L.st_checkFailed, subtitle: "")
+        }
+        switch status?.overall {
+        case .protected:
+            return StatusLook(mark: .active, symbol: "checkmark.shield.fill", tint: .green, title: L.st_protected, subtitle: L.st_protectedSub)
+        case .antiRevokeOnly:
+            let sub = status?.updateBlock == "notApplicable" ? L.st_antiRevokeOnlySubAppStore
+                : outlivesWindow ? L.st_antiRevokeOnlySubMenuBar : L.st_antiRevokeOnlySubUnavailable
+            return StatusLook(mark: .active, symbol: "checkmark.shield", tint: .green, title: L.st_protected, subtitle: sub)
+        case .partial:
+            return StatusLook(mark: .attention, symbol: "exclamationmark.shield.fill", tint: .orange, title: L.st_partial, subtitle: L.st_partialSub)
+        case .unprotected:
+            return StatusLook(mark: .attention, symbol: "shield", tint: .orange, title: L.st_unprotected, subtitle: L.st_unprotectedSub)
+        case .unsupportedBuild:
+            let build = status?.build ?? "?"
+            let sub = status?.archSupported == false
+                ? L.st_unsupportedArchSub(build, status?.hostArch ?? "?")
+                : L.st_unsupportedSub(build)
+            return StatusLook(mark: .notCovered, symbol: "questionmark.circle", tint: .orange, title: L.st_unsupported, subtitle: sub)
+        case .brokenBundle:
+            return StatusLook(mark: .attention, symbol: "xmark.octagon.fill", tint: .red, title: L.st_broken, subtitle: L.st_brokenSub)
+        case .mixed:
+            return StatusLook(mark: .attention, symbol: "questionmark.diamond.fill", tint: .orange, title: L.st_mixed, subtitle: L.st_mixedSub)
+        case .none:
+            return StatusLook(mark: .checking, symbol: "hourglass", tint: .secondary, title: L.st_checking, subtitle: "")
+        }
+    }
+}
+
 private extension View {
     @ViewBuilder func topScrollAnchorIfAvailable() -> some View {
         if #available(macOS 14.0, *) {
@@ -448,6 +463,55 @@ final class LoginItemFixture {
         self.removals += 1
         self.state = .notRegistered
     }), openSettings: { self.settingsOpened += 1 })
+}
+
+/// A stand-in for the menu bar: records what AppPresence asks of the system, shows nothing.
+@MainActor
+final class MenuBarFixture {
+    private(set) var events: [String] = []
+    private(set) var icon: NSImage?, text = ""
+    private(set) var activations = 0
+    lazy var surface = MenuBarSurface(insert: { _ in self.events.append("insert") },
+        paint: { self.icon = $0; self.text = $1 },
+        remove: { self.events.append("remove"); self.icon = nil },
+        reside: { self.events.append("reside") },
+        activate: { self.activations += 1 })
+}
+
+/// The menu bar icon above its menu, drawn from the real NSMenuItems for review. macOS draws the real menu itself and
+/// gives no way to render it offscreen, so fonts and spacing here are an approximation; words, order and states are not.
+struct MenuBarPreview: View {
+    struct Shot: Identifiable { let id: String; let icon: NSImage; let items: [NSMenuItem] }
+    let shots: [Shot]
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 18) {
+            ForEach(shots) { shot in
+                VStack(alignment: .leading, spacing: 4) {
+                    Image(nsImage: shot.icon).renderingMode(.template).foregroundStyle(.primary)
+                        .frame(width: 30, height: 24)
+                        .background(Color.primary.opacity(0.12), in: RoundedRectangle(cornerRadius: 5))
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(shot.items.enumerated()), id: \.offset) { _, item in
+                            if item.isSeparatorItem { Divider().padding(.vertical, 5) } else {
+                                HStack {
+                                    Text(item.title).foregroundStyle(item.isEnabled ? .primary : .tertiary)
+                                    Spacer(minLength: 16)
+                                    if !item.keyEquivalent.isEmpty { Text("⌘" + item.keyEquivalent.uppercased()).foregroundStyle(.tertiary) }
+                                }
+                                .font(.system(size: 13)).frame(height: 22)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 6).frame(minWidth: 230).fixedSize()
+                    .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.primary.opacity(0.18)))
+                }
+            }
+        }
+        .padding(20)
+        .background(Color(nsColor: .windowBackgroundColor))
+    }
 }
 
 /// In-process native UI acceptance. The runner provides a disposable app bundle
@@ -742,6 +806,95 @@ enum NativeUISelfTest {
             && loginFixture.registrations == 2
         login.set(false)
         checks["login_never_touched_the_real_login_item"] = loginFixture.settingsOpened == 0
+        // ── The menu bar icon and its menu ────────────────────────────────────────────
+        // The same model as the window; the fixture stands in for the system's menu bar.
+        let bar = MenuBarFixture()
+        var watching: [Bool] = [], openedMain = 0
+        let presence = AppPresence(model: model, defaults: .standard, surface: bar.surface, watch: { watching.append($0) })
+        presence.openMainWindow = { openedMain += 1 }
+        presence.follow()
+        checks["menu_bar_is_off_by_default"] = bar.events.isEmpty && !presence.iconShown && watching.isEmpty
+        func place(_ value: AppPlacement) {
+            UserDefaults.standard.set(value.rawValue, forKey: AppPlacement.key)
+            NotificationCenter.default.post(name: .unrevokePreferencesChanged, object: nil)
+        }
+        place(.both)
+        let bothEvents = bar.events
+        place(.dock)
+        checks["menu_bar_icon_comes_and_goes_with_the_choice"] = bothEvents == ["insert"] && bar.events == ["insert", "remove"]
+            && watching == [true, false] && !presence.iconShown && !presence.needsReopen
+        // The icon is in before the app may leave the Dock, and stays until the app reopens: never neither.
+        place(.menuBar)
+        let only = bar.events.suffix(2) == ["insert", "reside"] && !presence.needsReopen
+        place(.dock)
+        checks["never_without_icon_and_dock"] = only && presence.iconShown && presence.needsReopen && bar.events.last == "reside"
+            && watching == [true, false, true]
+        place(.both)
+        checks["reopen_is_offered_until_it_happens"] = presence.iconShown && presence.needsReopen && bar.events.last == "reside"
+
+        var shots: [MenuBarPreview.Shot] = [], marks: [String: StatusLook.Mark] = [:]
+        func titles() -> [String] { presence.items().map { $0.isSeparatorItem ? "-" : $0.title } }
+        func choose(_ title: String) -> Bool {
+            guard let item = presence.items().first(where: { $0.title == title }), item.isEnabled, let action = item.action else { return false }
+            return NSApp.sendAction(action, to: item.target, from: item)
+        }
+        let tail = ["-", L.menu_openMain] + AppLifecycleUI.statusMenuItems().map(\.title) + ["-", L.menu_quit]
+        var menus = true
+        for (name, middle) in [("protected", [L.btn_recheck]), ("unprotectedRunning", [L.btn_protect, L.btn_recheck]),
+                               ("unsupportedBuild", [L.btn_recheck]), ("partialRunning", [L.btn_repair, L.btn_recheck]),
+                               ("brokenBundle", [L.btn_reinstall, L.btn_recheck])] {
+            try await show(name)
+            try await settle { bar.text.contains(model.look.title) }
+            let items = presence.items()
+            let line = model.look.title + " · " + L.menu_weChatVersion("90001")
+            menus = menus && titles() == [line] + middle + tail && !items[0].isEnabled
+                && items.dropFirst().allSatisfy { $0.isSeparatorItem || $0.isEnabled } && bar.text == "WeChatUnrevoke · " + line
+            marks[name] = model.look.mark
+            if let icon = bar.icon { shots.append(.init(id: name, icon: icon, items: items)) }
+            menus = menus && bar.icon?.isTemplate == true
+        }
+        checks["menu_shows_the_status_the_main_action_and_the_way_out"] = menus && shots.count == 5
+        checks["menu_bar_icon_tells_the_three_states_apart"] = marks["protected"] == .active && marks["unprotectedRunning"] == .attention
+            && marks["partialRunning"] == .attention && marks["brokenBundle"] == .attention && marks["unsupportedBuild"] == .notCovered
+            && Set(StatusLook.Mark.allCases.map(\.symbol)).count == StatusLook.Mark.allCases.count
+            && StatusLook.Mark.allCases.allSatisfy { AppPresence.icon($0.symbol) != nil }
+
+        // A click on the menu's main action is the window's blue button: it asks before quitting WeChat, in front.
+        try await show("unprotectedRunning")
+        let askedBefore = confirms.count
+        let chosen = choose(L.btn_protect)
+        try await settle { confirms.count == askedBefore + 1 }
+        checks["menu_main_action_asks_before_quitting_wechat"] = chosen && confirms.count == askedBefore + 1
+            && confirms.last == L.btn_quitWeChatAndGo && bar.activations == 1 && openedMain == 0 && model.errorMessage == nil
+        try state("protected")
+        let checkedAgain = choose(L.btn_recheck)
+        try await settle { model.status?.overall == .protected }
+        checks["menu_check_again_reads_the_state"] = checkedAgain && model.status?.overall == .protected
+            && bar.activations == 1 && confirms.count == askedBefore + 1
+        checks["menu_opens_the_main_window"] = choose(L.menu_openMain) && openedMain == 1 && bar.activations == 2
+        // The fixture engine refuses every write: a failed action brings up the window that explains it.
+        try await show("unprotected")
+        let failing = choose(L.btn_protect)
+        try await settle { openedMain == 2 }
+        checks["menu_failure_opens_the_main_window"] = failing && openedMain == 2 && model.errorMessage != nil && !model.isBusy
+            && model.status?.overall == .unprotected && confirms.count == askedBefore + 1
+
+        let preview = NSHostingView(rootView: MenuBarPreview(shots: shots))
+        let previewWindow = NSWindow(contentRect: NSRect(origin: NSPoint(x: -20000, y: -20000), size: preview.fittingSize),
+                                     styleMask: [.borderless], backing: .buffered, defer: false)
+        previewWindow.isReleasedWhenClosed = false
+        previewWindow.contentView = preview
+        defer { previewWindow.close() }
+        for (name, appearance) in [("menu-bar-light", NSAppearance.Name.aqua), ("menu-bar-dark", .darkAqua)] {
+            previewWindow.appearance = NSAppearance(named: appearance)
+            preview.layoutSubtreeIfNeeded()
+            guard let bitmap = preview.bitmapImageRepForCachingDisplay(in: preview.bounds) else { continue }
+            preview.cacheDisplay(in: preview.bounds, to: bitmap)
+            guard let png = bitmap.representation(using: .png, properties: [:]) else { continue }
+            try png.write(to: URL(fileURLWithPath: output).appendingPathComponent(name + ".png"))
+            captures.append(["file": name + ".png", "width": bitmap.pixelsWide, "height": bitmap.pixelsHigh, "bytes": png.count])
+        }
+
         checks["no_visible_or_key_windows_after_keys"] = !window.isVisible && !window.isKeyWindow
             && NSApplication.shared.windows.allSatisfy { !$0.isVisible && !$0.isKeyWindow }
 

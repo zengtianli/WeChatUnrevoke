@@ -103,10 +103,11 @@ cat "$UNREVOKE_UI_FIXTURE/$state.json"
                              'en_US' if language == 'en' else 'zh_CN'] if language else []
             log = run([str(executable), "--ui-self-test", "-weChatPath", str(fixture / "WeChat.app"),
                            "-secondWeChatPath", str(fixture / "Second/WeChat2.app"),
+                           "-supportDirectory", str(fixture / "support"),
                        "-autoRepatch", "NO", "-everProtected", "NO", *language_args], env=env, timeout=45)
             result = json.loads((destination / "result.json").read_text())
             assert result["checks"] and all(result["checks"].values()), result
-            assert len(result["captures"]) == 6
+            assert len(result["captures"]) == 8
             if language:
                 print(f'{language}: {log.strip()}')
             else:

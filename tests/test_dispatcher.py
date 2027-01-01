@@ -84,6 +84,7 @@ class GuiParityTests(unittest.TestCase):
         model, engine = gui("ViewModel.swift"), gui("Engine.swift")
         keys_block = one(r"private enum Keys \{(.*?)\n    \}", model, "AppModel.Keys").group(1)
         gui_keys = dict(re.findall(r'static let (\w+) = "(\w+)"', keys_block))
+        gui_keys["showIn"] = one(r'static let key = "(\w+)"', gui("Models.swift"), "AppPlacement.key").group(1)
         gui_keys["weChatPath"] = one(r'string\(forKey: "(\w+)"\) \?\? defaultWeChatPath', engine, "weChatPath").group(1)
         cli_keys = dict(re.findall(r'static let (\w+) = "(\w+)"', one(r"enum Key \{(.*?)\n\}", SOURCE, "Key").group(1)))
         self.assertEqual(gui_keys, cli_keys)
@@ -92,6 +93,13 @@ class GuiParityTests(unittest.TestCase):
         one(r"defaults\.object\(forKey: Keys\.autoRepatch\) as\? Bool \?\? true", model, "autoRepatch fallback")
         one(r'"variant": savedVariant \?\? "keeptip"', SOURCE, "cli variant fallback")
         one(r'"auto_repatch": savedAuto \?\? true', SOURCE, "cli autoRepatch fallback")
+        # Where the app shows itself: same words, same order, same default, and only on this Mac.
+        place = one(r"enum AppPlacement: String, CaseIterable \{(.*?)\n\}", gui("Models.swift"), "AppPlacement").group(1)
+        self.assertEqual([raw or name for name, raw in re.findall(r'(?m)^    case (\w+)(?: = "([\w-]+)")?$', place)],
+                         re.findall(r'"([\w-]+)"', one(r"let placements = \[([^\]]*)\]", SOURCE, "placements").group(1)))
+        one(r'AppPlacement\(rawValue: defaults\.string\(forKey: key\) \?\? ""\) \?\? \.dock', place, "placement fallback")
+        one(r'"show_in": savedPlace \?\? "dock"', SOURCE, "cli placement fallback")
+        self.assertNotIn('"showIn"', one(r"static let portableKeys = \[(.*?)\]", gui("ProductLifecycle.swift"), "portableKeys").group(1))
         self.assertEqual(one(r'case (\w+)\n    case (\w+)\n    var id', gui("Models.swift"), "PatchVariant").groups(),
                          tuple(re.findall(r'"(\w+)"', one(r"let variants = \[([^\]]*)\]", SOURCE, "variants").group(1))))
 
@@ -148,11 +156,18 @@ class GuiParityTests(unittest.TestCase):
         # a click and the key both go through AppModel.pressPrimary.
         protect_cases = set(re.findall(r"case \.(\w+): return \.(?:protect|repair)\n", model))
         self.assertEqual(protect_cases, swift_set("patchAllowed"))
-        one(r"case \.protect, \.repair: Task \{ await protectNow\(\) \}", model, "blue button patches")
-        one(r"Button\(primaryTitle\(primary\)\) \{ model\.pressPrimary\(keyRepeat: Self\.currentKeyIsRepeat\) \}\s*"
+        one(r"case \.protect, \.repair: Task \{ await protectNow\(\); then\?\(\) \}", model, "blue button patches")
+        one(r"Button\(primary\.title\) \{ model\.pressPrimary\(keyRepeat: Self\.currentKeyIsRepeat\) \}\s*"
             r"\.buttonStyle\(\.borderedProminent\)\.controlSize\(\.large\)\s*\.keyboardShortcut\(\.defaultAction\)",
             view, "Return presses the blue button")
         self.assertEqual(len(re.findall(r"keyboardShortcut\(\.defaultAction\)", view)), 1)
+        # The menu bar item is the same action under the same name; the menu decides nothing itself.
+        app = gui("UnrevokeApp.swift")
+        one(r"if let primary = model\.primaryAction \{\s*all\.append\(item\(primary\.title, #selector\(pressPrimary\), enabled: model\.primaryEnabled\)\)",
+            app, "menu main action")
+        one(r"model\.pressPrimary \{", app, "menu presses the same button")
+        for other in ("protectNow", "restoreNow", "\\.overall", "Engine"):
+            self.assertIsNone(re.search(other, app), other)
         footer = one(r"if \[([^\]]*)\]\.contains\(model\.status\?\.overall\) \{\s*Button\(L\.btn_restore", view, "restore footer").group(1)
         self.assertEqual(set(re.findall(r"\.(\w+)", footer)), swift_set("restoreAllowed"))
         recheck_only = one(r"case (\.protected, \.antiRevokeOnly): return nil\n", model, "protected: no blue button").group(1)
@@ -178,7 +193,7 @@ class GuiParityTests(unittest.TestCase):
         one(r"static func install\(configuration: AppConfiguration, login: LoginItem\? = nil\) \{\s*"
             r"let settings = ProductSettings\(defaults: ProductLifecycle\.preferences\(\), login: login \?\? \.shared\)",
             basics, "settings use the shared login item")
-        one(r"init\(\) \{\s*_model = StateObject\(wrappedValue: AppModel\(\)\)\s*login = \.shared", view, "main window uses the shared login item")
+        one(r"init\(\) \{\s*_model = StateObject\(wrappedValue: \.shared\)\s*login = \.shared", view, "main window uses the shared login item")
         # `unrevoke login on|off --yes` tells an open window to read the system again.
         one(r"LoginItem\.announceExternalChange\(\)", commands, "command announces")
         one(r"LoginItem\.shared\.follow\(\)", gui("UnrevokeApp.swift"), "window follows")
@@ -195,6 +210,9 @@ class GuiParityTests(unittest.TestCase):
             gui("ProductBasics.swift"), "settings window re-reads and tells the model")
         one(r"publisher\(for: \.unrevokePreferencesChanged\)\) \{ _ in\s*if automaticallyStart \{ model\.reloadPortablePreferences\(\) \}",
             gui("ContentView.swift"), "model reloads variant and autoRepatch")
+        # With no window open the menu bar icon does the same for the model the checks run on.
+        one(r"forName: \.unrevokePreferencesChanged.*?self\?\.model\.reloadPortablePreferences\(\)\s*self\?\.apply\(\)",
+            gui("UnrevokeApp.swift"), "menu bar follows")
 
     def test_shortcut_choices_match_settings_window(self):
         pattern = r'\.init\(key: "(\w)", modifiers: (\[[^\]]*\]|\.\w+)\)'
@@ -346,6 +364,10 @@ enum FollowWindows {
         let root = NSMenu()
         let first = NSMenuItem(); first.submenu = NSMenu(title: "WeChatUnrevoke"); root.addItem(first)
         app.mainMenu = root
+        let model = AppModel()
+        let bar = MenuBarFixture()   // the real menu bar is never touched
+        AppPresence.shared = AppPresence(model: model, defaults: ProductLifecycle.preferences(), surface: bar.surface)
+        if environment["FOLLOW_REAL_APP"] != nil { return realApp(model, bar, output: output, fixture: fixture) }
         let delegate = UnrevokeAppDelegate()
         app.delegate = delegate   // AppKit calls it during launch: the same three lines the shipped app runs
         var windows: [NSWindow] = []
@@ -355,9 +377,9 @@ enum FollowWindows {
             app.setActivationPolicy(.prohibited)   // the launch event may have restored LSUIElement's policy
             // The settings window, constructed the way ⌘, constructs it and never ordered in.
             guard (try? AppLifecycleUI.shared.offscreenSnapshot(to: URL(fileURLWithPath: output + ".png"))) != nil else { exit(66) }
-            // The main window's content, as the WindowGroup builds it (ContentView() is this with its own AppModel).
-            let model = AppModel()
-            let hosting = NSHostingView(rootView: ContentView(model: model, automaticallyStart: true))
+            // The main window's content, as the Window scene builds it (ContentView() is this with AppModel.shared).
+            let hosting = NSHostingView(rootView: AnyView(ContentView(model: model, automaticallyStart: true)))
+            var open = true
             let window = NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: 620, height: 720),
                                   styleMask: [.titled, .closable], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
@@ -366,10 +388,19 @@ enum FollowWindows {
             windows.append(window)
             var last = Data()
             for _ in 0..<1200 {   // 60 s, then it leaves on its own
+                // The test closes the main window by leaving a file: its content is torn down, and no longer listens.
+                if open, FileManager.default.fileExists(atPath: fixture + "/close-main") {
+                    open = false
+                    hosting.rootView = AnyView(EmptyView())
+                }
                 let item = settings.shortcuts.menuItem
                 let seen: [String: Any] = [
                     "settings_window": settings.variant.window != nil && settings.shortcutChoice.window != nil,
-                    "main_window": hosting.window != nil,
+                    "main_window": open && hosting.window != nil,
+                    "show_in_control": AppPlacement.allCases[max(0, settings.placement.indexOfSelectedItem)].rawValue,
+                    "reopen_offered": !settings.reopen.isHidden,
+                    "menu_bar": bar.events,
+                    "watching": model.isWatching,
                     "visible_windows": app.windows.filter { $0.isVisible }.count,
                     "variant_control": settings.variant.selectedItem?.representedObject as? String ?? "",
                     "auto_repatch_control": settings.autoRepatch.state == .on,
@@ -387,6 +418,33 @@ enum FollowWindows {
         }
         app.run()
         withExtendedLifetime((delegate, windows)) {}
+    }
+
+    /// The shipped SwiftUI App itself, with its own scene and delegate, in a background-only bundle: nothing reaches the
+    /// screen. Files the test leaves close the main window and choose Open Main Window in the menu.
+    static func realApp(_ model: AppModel, _ bar: MenuBarFixture, output: String, fixture: String) {
+        func done(_ name: String) -> Bool { FileManager.default.fileExists(atPath: fixture + "/" + name) }
+        func mainWindows() -> [NSWindow] { NSApp.windows.filter { MenuBarResident.isMainWindow($0) && $0.title == "WeChatUnrevoke" } }
+        Task { @MainActor in
+            var last = Data(), closed = false, chosen = false
+            for _ in 0..<1200 {
+                if done("close-main"), !closed { closed = true; mainWindows().forEach { $0.close() } }
+                if done("open-main"), !chosen {
+                    chosen = true
+                    if let item = AppPresence.shared.items().first(where: { $0.title == L.menu_openMain }) {
+                        _ = NSApp.sendAction(item.action!, to: item.target, from: item)
+                    }
+                }
+                let seen: [String: Any] = ["main_windows": mainWindows().count, "menu_bar": bar.events,
+                    "shared_model_watching": AppModel.shared.isWatching, "policy": NSApp.activationPolicy().rawValue]
+                let data = try! JSONSerialization.data(withJSONObject: seen, options: [.sortedKeys])
+                if data != last { try! data.write(to: URL(fileURLWithPath: output), options: .atomic); last = data }
+                try? await Task.sleep(nanoseconds: 50_000_000)
+            }
+            exit(3)
+        }
+        AppPresence.shared = AppPresence(model: .shared, defaults: ProductLifecycle.preferences(), surface: bar.surface)
+        UnrevokeApp.main()
     }
 }
 """
@@ -568,11 +626,11 @@ class DispatcherBehaviourTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, "the running window was not told about the change")
         return json.loads(out)
 
-    def open_windows(self):
+    def open_windows(self, real_app=None):
         """The app's launch path, settings window and main window on a private channel and an isolated domain.
 
         Returns (read, env): read() is what the windows show right now, env makes the command write that domain and
-        announce on that channel."""
+        announce on that channel. `real_app` names a placement and starts the shipped SwiftUI App with it instead."""
         cls = type(self)
         if getattr(cls, "windows", None) is None:
             folder = Path(cls.tmp.name).resolve() / "windows"
@@ -589,11 +647,11 @@ class DispatcherBehaviourTests(unittest.TestCase):
                 raise RuntimeError("windows compile failed:\n" + built.stderr[-3000:])
             cls.windows = folder / "FollowWindows"
         suite = f"io.github.zengtianli.unrevoke.accept.follow{os.getpid()}x{next(COUNTER)}"
-        fixture = self.work / "windows"
+        fixture = self.work / f"windows{next(COUNTER)}"
         contents = fixture / "FollowWindows.app/Contents"
         (contents / "MacOS").mkdir(parents=True)
         (contents / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": suite, "CFBundleExecutable": "FollowWindows",
-            "CFBundlePackageType": "APPL", "LSUIElement": True}))
+            "CFBundlePackageType": "APPL", "LSBackgroundOnly" if real_app else "LSUIElement": True}))
         shutil.copy2(cls.windows, contents / "MacOS/FollowWindows")
         # Starting an AppKit process from a bundle registers that bundle with LaunchServices; take the entry out again.
         self.addCleanup(subprocess.run, [LSREGISTER, "-u", str(contents.parent)], capture_output=True)
@@ -606,11 +664,13 @@ class DispatcherBehaviourTests(unittest.TestCase):
         for key, value in (("weChatPath", fixture / "absent/WeChat.app"), ("secondWeChatPath", fixture / "absent/WeChat2.app"),
                            ("supportDirectory", fixture / "support")):
             subprocess.run(["defaults", "write", suite, key, str(value)], check=True, capture_output=True)
+        if real_app:
+            subprocess.run(["defaults", "write", suite, "showIn", real_app], check=True, capture_output=True)
         state = fixture / "state.json"
         environment = {k: v for k, v in os.environ.items() if not k.startswith(("APP_LIFECYCLE_", "UNREVOKE_"))}
         environment.update(APP_LIFECYCLE_SUPPORT_DIR=str(fixture / "lifecycle"), APP_LIFECYCLE_CLOUD_DIR=str(fixture / "cloud"),
                            UNREVOKE_LIFECYCLE_SUITE=suite, APP_LIFECYCLE_FOLLOW_CHANNEL=suite,
-                           FOLLOW_STATE=str(state), FOLLOW_FIXTURE=str(fixture))
+                           FOLLOW_STATE=str(state), FOLLOW_FIXTURE=str(fixture), **({"FOLLOW_REAL_APP": "1"} if real_app else {}))
         proc = subprocess.Popen([str(contents / "MacOS/FollowWindows")], env=environment,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         self.addCleanup(proc.wait)
@@ -630,6 +690,7 @@ class DispatcherBehaviourTests(unittest.TestCase):
                     return seen
                 time.sleep(0.05)
             self.fail(f"the open windows never showed {expected}; they show {seen}")
+        self.close_main_window, self.choose_open_main = (fixture / "close-main").touch, (fixture / "open-main").touch
         return read, {"UNREVOKE_DEFAULTS_DOMAIN": suite, "APP_LIFECYCLE_FOLLOW_CHANNEL": suite}
 
     def running_second(self):
@@ -1031,6 +1092,58 @@ class DispatcherBehaviourTests(unittest.TestCase):
                     model_auto_repatch=True, variant_control="keeptip", model_variant="keeptip")
         self.assertEqual(last["visible_windows"], 0)
         self.assertEqual(self.engine_calls(), [])
+
+    def test_show_in_reads_and_writes_the_settings_choice(self):
+        code, value = self.cli_json("settings")
+        self.assertEqual((value["show_in"], value["show_in_saved"]), ("dock", False))   # nobody is moved out of the Dock
+        code, value = self.cli_json("settings", "set", "show-in", "menu-bar")
+        self.assertEqual((code, value["previous"], value["value"], value["changed"]), (0, "dock", "menu-bar", True))
+        self.assertEqual(self.pref("showIn"), "menu-bar")
+        self.assertIs(self.cli_json("settings", "set", "show-in", "menu-bar")[1]["changed"], False)
+        value = self.cli_json("settings")[1]
+        self.assertEqual((value["show_in"], value["show_in_saved"]), ("menu-bar", True))
+        for bad in ("menuBar", "nowhere"):
+            self.assertEqual(self.cli_json("settings", "set", "show-in", bad)[0], 2, bad)
+        self.assertEqual(self.pref("showIn"), "menu-bar")
+        self.defaults("write", "showIn", "bogus")
+        self.assertEqual(self.cli_json("settings")[1]["show_in"], "dock")
+
+    def test_menu_bar_choice_reaches_the_running_app_and_outlives_its_window(self):
+        read, env = self.open_windows()
+        read(main_window=True, show_in_control="dock", menu_bar=[], watching=True, reopen_offered=False)
+        self.assertIs(self.cli_json("settings", "set", "show-in", "both", env=env)[1]["notified"], True)
+        read(show_in_control="both", menu_bar=["insert"], watching=True, reopen_offered=False)
+        # The window closes: the checks go on, and they still do what the command line says.
+        self.close_main_window()
+        read(main_window=False, watching=True)
+        self.cli_json("settings", "set", "auto-repatch", "off", env=env)
+        read(model_auto_repatch=False, watching=True)
+        # Back to the Dock with no window: the icon goes and so do the checks, as before the choice existed.
+        self.cli_json("settings", "set", "show-in", "dock", env=env)
+        read(show_in_control="dock", menu_bar=["insert", "remove"], watching=False)
+        # Menu bar only: the icon is in before the app may leave the Dock. Leaving that mode needs a reopen; until then
+        # the icon and the checks stay, so the app is never out of sight.
+        self.cli_json("settings", "set", "show-in", "menu-bar", env=env)
+        read(show_in_control="menu-bar", menu_bar=["insert", "remove", "insert", "reside"], watching=True, reopen_offered=False)
+        self.cli_json("settings", "set", "show-in", "dock", env=env)
+        last = read(show_in_control="dock", reopen_offered=True)
+        self.assertEqual((last["menu_bar"], last["watching"], last["visible_windows"]), (["insert", "remove", "insert", "reside"], True, 0))
+        self.assertEqual(self.engine_calls(), [])
+
+    def test_menu_opens_the_closed_main_window_of_the_shipped_app(self):
+        # The SwiftUI scene, its delegate and the one shared model: closing the window leaves the checks running while the
+        # icon is there, and the menu brings the same window back. In the Dock only, closing it stops them, as before.
+        read, _ = self.open_windows(real_app="menu-bar")
+        first = read(main_windows=1, shared_model_watching=True)
+        self.assertEqual((first["menu_bar"], first["policy"]), (["insert", "reside"], 2))
+        self.close_main_window()
+        read(main_windows=0, shared_model_watching=True)
+        self.choose_open_main()
+        read(main_windows=1, shared_model_watching=True)
+        read, _ = self.open_windows(real_app="dock")
+        self.assertEqual(read(main_windows=1, shared_model_watching=True)["menu_bar"], [])
+        self.close_main_window()
+        read(main_windows=0, shared_model_watching=False)
 
     def test_interface_language_reads_and_sets_the_window_choice(self):
         # Always isolated: a fixture never writes AppleLanguages into the real app's domain.

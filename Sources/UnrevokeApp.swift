@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import Combine
 import UserNotifications
 
 // =============================================================================
@@ -71,6 +72,169 @@ enum UnrevokeQuietMeasure {
     }
 }
 
+/// What the menu bar icon asks of the system. Self-tests pass their own and never touch the real menu bar.
+@MainActor
+struct MenuBarSurface {
+    var insert: (NSMenu) -> Void
+    var paint: (NSImage?, String) -> Void
+    var remove: () -> Void
+    /// The shared resident module: leaves the Dock and ⌘Tab once the last window closes. It cannot be taken out again
+    /// while the app runs.
+    var reside: () -> Void
+    var activate: () -> Void
+
+    static func live() -> MenuBarSurface {
+        var item: NSStatusItem?
+        return MenuBarSurface(insert: { menu in
+            item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+            item?.menu = menu
+        }, paint: { image, text in
+            item?.button?.image = image
+            item?.button?.toolTip = text
+            item?.button?.setAccessibilityLabel(text)
+        }, remove: {
+            if let old = item { NSStatusBar.system.removeStatusItem(old) }
+            item = nil
+        }, reside: { MenuBarResident.install() },
+           activate: { NSApp.activate(ignoringOtherApps: true) })
+    }
+}
+
+/// Where the app shows itself (Settings, `unrevoke settings set show-in`), and the menu bar icon with its menu.
+/// The menu decides nothing: the line, the icon and the main action are AppModel's, the same as the main window's.
+@MainActor
+final class AppPresence: NSObject, NSMenuDelegate {
+    static var shared = AppPresence(model: .shared, defaults: ProductLifecycle.preferences(), surface: .live())
+
+    let menu = NSMenu()
+    private(set) var iconShown = false
+    /// The resident module is in and the choice no longer wants it. Until the app reopens the icon stays: without it
+    /// the app would have no window, no Dock icon and no way to quit.
+    var needsReopen: Bool { resident && AppPlacement.read(defaults) != .menuBar }
+    var openMainWindow: () -> Void = {}
+    private let model: AppModel
+    private let defaults: UserDefaults
+    private let surface: MenuBarSurface
+    private let watch: (Bool) -> Void
+    private var resident = false
+    private var painted: String?
+    private var following: NSObjectProtocol?
+    private var changes: AnyCancellable?
+
+    /// `watch` keeps the background checks going while the icon is there; self-tests without an engine pass their own.
+    init(model: AppModel, defaults: UserDefaults, surface: MenuBarSurface, watch: ((Bool) -> Void)? = nil) {
+        self.model = model
+        self.defaults = defaults
+        self.surface = surface
+        self.watch = watch ?? { $0 ? model.start(for: .menuBar) : model.stop(for: .menuBar) }
+        super.init()
+        menu.autoenablesItems = false
+        menu.delegate = self
+    }
+
+    /// Show what is chosen now, and follow every later change from Settings or the command line, window or no window.
+    func follow() {
+        guard following == nil else { return }
+        following = NotificationCenter.default.addObserver(forName: .unrevokePreferencesChanged, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.model.reloadPortablePreferences()
+                self?.apply()
+            }
+        }
+        changes = model.objectWillChange.merge(with: WriteActivity.shared.objectWillChange)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in MainActor.assumeIsolated { self?.repaint() } }
+        apply()
+    }
+
+    func apply() {
+        let place = AppPlacement.read(defaults)
+        let wantsIcon = place != .dock || resident
+        if wantsIcon != iconShown {
+            iconShown = wantsIcon
+            painted = nil
+            wantsIcon ? surface.insert(menu) : surface.remove()
+            watch(wantsIcon)
+        }
+        // Only once the icon is there: this is what takes the app out of the Dock.
+        if place == .menuBar, !resident {
+            resident = true
+            surface.reside()
+        }
+        repaint()
+        ProductSettings.current?.refreshPlacement()
+    }
+
+    // MARK: The icon
+
+    var symbol: String { model.isBusy ? "arrow.triangle.2.circlepath" : model.look.mark.symbol }
+
+    static func icon(_ symbol: String) -> NSImage? {
+        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 15, weight: .regular))
+        image?.isTemplate = true
+        return image
+    }
+
+    var statusLine: String {
+        if WriteActivity.shared.quitPending { return L.flow_quitPending }
+        if model.isBusy { return model.busyMessage.isEmpty ? L.flow_working : model.busyMessage }
+        guard model.checkIssue == nil, let status = model.status,
+              let version = status.fullVersion ?? status.shortVersion ?? status.build else { return model.look.title }
+        return model.look.title + " · " + L.menu_weChatVersion(version)
+    }
+
+    private func repaint() {
+        guard iconShown else { return }
+        ProductSettings.current?.showActiveVariant(model.status?.activeVariant)
+        let text = "WeChatUnrevoke · " + statusLine
+        guard painted != symbol + text else { return }
+        painted = symbol + text
+        surface.paint(Self.icon(symbol), text)
+    }
+
+    // MARK: The menu
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        items().forEach(menu.addItem)
+    }
+
+    func items() -> [NSMenuItem] {
+        func item(_ title: String, _ action: Selector?, enabled: Bool = true) -> NSMenuItem {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            item.target = self
+            item.isEnabled = enabled && action != nil
+            return item
+        }
+        var all = [item(statusLine, nil)]
+        if let primary = model.primaryAction {
+            all.append(item(primary.title, #selector(pressPrimary), enabled: model.primaryEnabled))
+        }
+        // "Check again" is already the main action while nothing else can be done.
+        if model.primaryAction != .recheck { all.append(item(L.btn_recheck, #selector(recheck), enabled: !model.isBusy)) }
+        all += [.separator(), item(L.menu_openMain, #selector(openMain))]
+        all += AppLifecycleUI.statusMenuItems()
+        // No ⌘Q on it: with the resident module that key only closes windows.
+        return all + [.separator(), item(L.menu_quit, #selector(quit))]
+    }
+
+    @objc func pressPrimary() {
+        let writes = model.primaryAction == .protect || model.primaryAction == .repair
+        // "WeChat is running" has to come up in front; this is a click, not a background check.
+        if writes { surface.activate() }
+        model.pressPrimary { [weak self] in
+            // One line cannot explain a failed write; the main window can.
+            guard writes, let self, self.model.errorMessage != nil else { return }
+            self.openMain()
+        }
+    }
+
+    @objc func recheck() { Task { await model.recheck() } }
+    @objc func openMain() { openMainWindow(); surface.activate() }
+    @objc private func quit() { NSApp.terminate(nil) }
+}
+
 /// SwiftUI constructs App before NSApp exists on macOS 15. Install AppKit UI
 /// only after launch; App.init must remain safe with NSApp == nil.
 @MainActor
@@ -99,6 +263,17 @@ final class UnrevokeAppDelegate: NSObject, NSApplicationDelegate, UNUserNotifica
         AppLifecycleUI.install(name: ProductLifecycle.name, configuration: configuration,
                                updateSource: ProductLifecycle.updateSource())
         AppLifecycleUI.shared.canInstallUpdate = { !WriteActivity.shared.isRunning }
+        guard !LaneSignal.quiet else { return }
+        AppPresence.shared.openMainWindow = { [weak self] in self?.showMainWindow?() }
+        AppPresence.shared.follow()
+    }
+
+    /// Opened again from Finder, Spotlight or the Dock with no window up: the way back in even when the menu bar icon
+    /// is hidden behind the notch or switched off in System Settings.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        guard !hasVisibleWindows, let showMainWindow else { return true }
+        showMainWindow()
+        return false
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
@@ -146,26 +321,24 @@ struct UnrevokeApp: App {
             if LaneSignal.quiet {
                 QuietDoctorScreen()
             } else {
-                MainWindow(delegate: delegate)
+                ContentView()
             }
         }
         .defaultSize(width: 620, height: 720)
         .windowResizability(.contentMinSize)
-        .commands {
-            CommandGroup(replacing: .newItem) {}
-        }
+        .commands { MainWindowCommands(delegate: delegate) }
     }
 }
 
-private struct MainWindow: View {
+/// The commands exist from launch on, with or without a window, so the menu bar icon can always open the main one.
+private struct MainWindowCommands: Commands {
     let delegate: UnrevokeAppDelegate
     @Environment(\.openWindow) private var openWindow
 
-    var body: some View {
-        ContentView().onAppear {
-            let action = openWindow
-            delegate.showMainWindow = { action(id: "main") }
-        }
+    var body: some Commands {
+        let action = openWindow
+        let _ = delegate.showMainWindow = { action(id: "main") }
+        CommandGroup(replacing: .newItem) {}
     }
 }
 

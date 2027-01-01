@@ -16,6 +16,15 @@ import UserNotifications
 
 @MainActor
 final class AppModel: ObservableObject {
+    /// The app's one model: the main window and the menu bar icon show and drive the same state.
+    static let shared = AppModel()
+    /// What keeps the background checks going. They run while at least one of these is there.
+    enum Watcher: Hashable { case window, menuBar }
+    @Published private(set) var watchers: Set<Watcher> = []
+    /// The menu bar icon is there, so closing the main window does not stop the checks.
+    var outlivesWindow: Bool { watchers.contains(.menuBar) }
+    /// The one-minute check is scheduled.
+    var isWatching: Bool { timer != nil }
     enum CheckIssue { case missingWeChat, failed }
     @Published private(set) var status: DoctorStatus?
     @Published private(set) var checkIssue: CheckIssue?
@@ -106,7 +115,13 @@ final class AppModel: ObservableObject {
         autoRepatch = defaults.object(forKey: Keys.autoRepatch) as? Bool ?? true
     }
 
-    func start() {
+    func start(for watcher: Watcher = .window) {
+        guard watchers.insert(watcher).inserted else { return }
+        guard watchers.count == 1 else {
+            // 已经有人看着：不再起第二份定时器。打开主窗口时补一次体检；首次体检还没回来就不重复。
+            if watcher == .window, status != nil || checkIssue != nil { Task { await refresh() } }
+            return
+        }
         // 先体检再联网：拉 config.json 最长要 15 秒，让界面先干等着那 15 秒
         // 是在拿一个「大多数时候没变化」的更新，换掉整个首屏。
         Task {
@@ -221,8 +236,12 @@ final class AppModel: ObservableObject {
         return out.joined(separator: "|")
     }
 
-    func stop() {
+    /// 关窗口只撤掉窗口这一份；菜单栏图标还在，检查就照常跑。
+    func stop(for watcher: Watcher = .window) {
+        watchers.remove(watcher)
+        guard watchers.isEmpty else { return }
         timer?.invalidate()
+        timer = nil
         quitCheck?.cancel()
         observers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
         observers.removeAll()
@@ -303,7 +322,18 @@ final class AppModel: ObservableObject {
     // MARK: - 主按钮（回车）
 
     /// The status card's one blue button. Its title is what happens next, and Return presses it.
-    enum PrimaryAction: String { case protect, repair, downloadWeChat, recheck }
+    enum PrimaryAction: String {
+        case protect, repair, downloadWeChat, recheck
+
+        var title: String {
+            switch self {
+            case .protect: return L.btn_protect
+            case .repair: return L.btn_repair
+            case .downloadWeChat: return L.btn_reinstall
+            case .recheck: return L.btn_recheck
+            }
+        }
+    }
 
     static let weChatDownload = URL(string: "https://mac.weixin.qq.com")!
 
@@ -329,15 +359,15 @@ final class AppModel: ObservableObject {
         return ![.protected, .antiRevokeOnly].contains(status.overall) || !status.entitlementsOK
     }
 
-    /// The one place both a click on the blue button and the Return key go through.
-    /// A held-down Return (key repeat) presses nothing: one press, one action.
+    /// The one place a click on the blue button, the Return key and the menu bar item go through.
+    /// A held-down Return (key repeat) presses nothing: one press, one action. `then` runs when the action is over.
     @discardableResult
-    func pressPrimary(keyRepeat: Bool = false) -> PrimaryAction? {
+    func pressPrimary(keyRepeat: Bool = false, then: (() -> Void)? = nil) -> PrimaryAction? {
         guard !keyRepeat, primaryEnabled, let action = primaryAction else { return nil }
         switch action {
-        case .protect, .repair: Task { await protectNow() }
+        case .protect, .repair: Task { await protectNow(); then?() }
         case .downloadWeChat: openURL(AppModel.weChatDownload)
-        case .recheck: Task { await recheck() }
+        case .recheck: Task { await recheck(); then?() }
         }
         return action
     }

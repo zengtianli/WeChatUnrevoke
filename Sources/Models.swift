@@ -125,6 +125,19 @@ enum PatchVariant: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+/// Where the running app shows itself. A per-Mac choice: it is not exported and does not travel with iCloud.
+/// `unrevoke settings set show-in` writes the same key and the same words.
+enum AppPlacement: String, CaseIterable {
+    case dock
+    case menuBar = "menu-bar"
+    case both
+    static let key = "showIn"
+    /// Nothing saved, or a value this version does not know: the Dock, as before the choice existed.
+    static func read(_ defaults: UserDefaults) -> AppPlacement {
+        AppPlacement(rawValue: defaults.string(forKey: key) ?? "") ?? .dock
+    }
+}
+
 // =============================================================================
 // L — 中英文案
 //
@@ -191,6 +204,7 @@ enum L {
     static var st_partialSub: String { String(localized: "One of anti-recall and the update block is still missing. Use the button below to add it.") }
     static var st_antiRevokeOnlySubAppStore: String { String(localized: "This is the App Store edition: the App Store updates it, so there is no in-app updater to block. Turn off App Store automatic updates to keep the patch.") }
     static var st_antiRevokeOnlySubUnavailable: String { String(localized: "This build’s auto-updater can’t be blocked. Anti-recall is on. Keep this window open and enable reapplication after updates to check for patch loss.") }
+    static var st_antiRevokeOnlySubMenuBar: String { String(localized: "This build’s auto-updater can’t be blocked. Anti-recall is on. Keep the menu bar icon and enable reapplication after updates to check for patch loss.") }
     static var st_missing: String { String(localized: "WeChat not found") }
     static var st_checkFailed: String { String(localized: "Couldn’t check WeChat") }
     static var st_checking: String { String(localized: "Checking WeChat…") }
@@ -254,6 +268,7 @@ enum L {
     // 守护
     static var guard_title: String { String(localized: "Re-apply automatically after a WeChat update") }
     static var guard_note: String { String(localized: "Checks stop when the main window closes. While it’s open, automatic reapplication requires a prior successful patch, WeChat to be quit, and no password. If you need to intervene, the app can notify you.") }
+    static var guard_noteMenuBar: String { String(localized: "Checks continue after the main window closes, as long as the menu bar icon is there. Automatic reapplication requires a prior successful patch, WeChat to be quit, and no password. If you need to intervene, the app can notify you.") }
     static var guard_launchAtLogin: String { String(localized: "Launch at login") }
     static var guard_loginNeedsApproval: String { String(localized: "Registered, but macOS has not allowed it yet. Turn on WeChatUnrevoke in System Settings → General → Login Items.") }
     static var btn_openLoginItems: String { String(localized: "Open Login Items…") }
@@ -261,6 +276,29 @@ enum L {
     static func notif_repatched(_ build: String) -> String { String(localized: "WeChat updated to \(build); the anti-recall patch has been re-applied automatically.") }
     static func notif_needsYou(_ build: String) -> String { String(localized: "WeChat build \(build) needs attention. Choose Reapply Protection to quit WeChat if needed and restore protection. macOS may ask for your password.") }
     static var notif_reapply: String { String(localized: "Reapply Protection") }
+
+    // 显示在哪（设置）与菜单栏图标的菜单
+    static var place_group: String { String(localized: "App icon") }
+    static var place_title: String { String(localized: "Show in") }
+    static func place_name(_ place: AppPlacement) -> String {
+        switch place {
+        case .dock: return String(localized: "Dock only")
+        case .menuBar: return String(localized: "Menu bar only")
+        case .both: return String(localized: "Dock and menu bar")
+        }
+    }
+    static func place_note(_ place: AppPlacement) -> String {
+        switch place {
+        case .dock: return String(localized: "Checks stop when the main window closes; the icon stays in the Dock.")
+        case .menuBar: return String(localized: "Close the window and the icon leaves the Dock; checks continue. While a window is open the icon is in the Dock too. ⌘Q only closes windows; quit from the menu bar icon.")
+        case .both: return String(localized: "Checks continue after the main window closes; both icons stay.")
+        }
+    }
+    static var place_reopenNote: String { String(localized: "Takes effect after the app reopens. Until then the menu bar icon stays and checks continue.") }
+    static var btn_reopenNow: String { String(localized: "Reopen Now") }
+    static func menu_weChatVersion(_ version: String) -> String { String(localized: "WeChat \(version)") }
+    static var menu_openMain: String { String(localized: "Open Main Window") }
+    static var menu_quit: String { String(localized: "Quit WeChatUnrevoke") }
 
     // 变体
     static var variant_title: String { String(localized: "Anti-recall style") }

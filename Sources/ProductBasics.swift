@@ -48,6 +48,10 @@ final class ProductSettings: NSObject {
     let variant = NSPopUpButton()
     let variantStatus = AppLifecycleUI.detailLabel(L.variant_preferenceNote)
     let autoRepatch = NSSwitch()
+    let autoRepatchNote = AppLifecycleUI.detailLabel(L.guard_note)
+    let placement = NSPopUpButton()
+    let placementNote = AppLifecycleUI.detailLabel()
+    let reopen = NSButton(title: L.btn_reopenNow, target: nil, action: nil)
     let launchAtLogin = NSSwitch()
     let loginStatus = AppLifecycleUI.detailLabel()
     let openLoginItems = NSButton(title: L.btn_openLoginItems, target: nil, action: nil)
@@ -78,7 +82,10 @@ final class ProductSettings: NSObject {
         variant.itemArray[0].representedObject = "keeptip"
         variant.itemArray[1].representedObject = "silent"
         shortcutChoice.addItems(withTitles: ["⌘R", "⇧⌘R", "⌥⌘R"])
-        for control in [variant, autoRepatch, launchAtLogin, shortcutEnabled, shortcutChoice] as [NSControl] {
+        placement.setAccessibilityLabel(L.place_title)
+        placement.addItems(withTitles: AppPlacement.allCases.map(L.place_name))
+        reopen.target = self; reopen.action = #selector(reopenNow)
+        for control in [variant, autoRepatch, placement, launchAtLogin, shortcutEnabled, shortcutChoice] as [NSControl] {
             control.target = self; control.action = #selector(changed(_:))
         }
         openLoginItems.target = self; openLoginItems.action = #selector(openLoginItemsSettings)
@@ -112,6 +119,7 @@ final class ProductSettings: NSObject {
         let value = defaults.string(forKey: "variant") ?? "keeptip"
         variant.selectItem(at: value == "silent" ? 1 : 0)
         autoRepatch.state = defaults.object(forKey: "autoRepatch") as? Bool ?? true ? .on : .off
+        refreshPlacement()
         refreshLogin()
         shortcuts.refresh()
         shortcuts.menuItem?.title = L.btn_recheck
@@ -121,6 +129,17 @@ final class ProductSettings: NSObject {
         } else { shortcutChoice.select(nil) }
         shortcutStatus.stringValue = shortcuts.displayText
     }
+
+    /// What is chosen, and what this run of the app really does: until it reopens, the menu bar icon may still be there.
+    func refreshPlacement() {
+        let place = AppPlacement.read(defaults), presence = AppPresence.shared
+        placement.selectItem(at: AppPlacement.allCases.firstIndex(of: place) ?? 0)
+        placementNote.stringValue = presence.needsReopen ? L.place_reopenNote : L.place_note(place)
+        reopen.isHidden = !presence.needsReopen
+        autoRepatchNote.stringValue = presence.iconShown ? L.guard_noteMenuBar : L.guard_note
+    }
+
+    @objc func reopenNow() { LifecycleLanguage.relaunch() }
 
     func showActiveVariant(_ active: PatchVariant?) {
         variantStatus.stringValue = active.map { L.variant_active(L.variant_name($0)) + "\n" } ?? ""
@@ -208,6 +227,9 @@ final class ProductSettings: NSObject {
             switch sender {
             case variant: defaults.set(variant.selectedItem?.representedObject as? String, forKey: "variant")
             case autoRepatch: defaults.set(autoRepatch.state == .on, forKey: "autoRepatch")
+            case placement:
+                guard AppPlacement.allCases.indices.contains(placement.indexOfSelectedItem) else { return }
+                defaults.set(AppPlacement.allCases[placement.indexOfSelectedItem].rawValue, forKey: AppPlacement.key)
             case shortcutEnabled: shortcuts.setEnabled(shortcutEnabled.state == .on)
             case shortcutChoice:
                 guard choices.indices.contains(shortcutChoice.indexOfSelectedItem) else { return }
@@ -226,12 +248,20 @@ final class ProductSettings: NSObject {
         return stack
     }()
 
+    private lazy var placementControls: NSStackView = {
+        let stack = NSStackView(views: [placement, reopen])
+        stack.spacing = 8
+        return stack
+    }()
+
     func groups() -> [NSView] {
         [AppLifecycleUI.group(String(localized: "Protection preferences"), rows: [
             AppLifecycleUI.row(String(localized: "Recall notice"), detail: variantStatus, accessory: variant),
             AppLifecycleUI.row(String(localized: "Reapply after updates"),
-                detail: AppLifecycleUI.detailLabel(L.guard_note), accessory: autoRepatch),
+                detail: autoRepatchNote, accessory: autoRepatch),
             AppLifecycleUI.row(L.guard_launchAtLogin, detail: loginStatus, accessory: loginControls)]),
+         AppLifecycleUI.group(L.place_group, rows: [
+            AppLifecycleUI.row(L.place_title, detail: placementNote, accessory: placementControls)]),
          AppLifecycleUI.group(String(localized: "Application shortcuts"), rows: [
             AppLifecycleUI.row(String(localized: "Enable refresh shortcut"), detail: shortcutStatus, accessory: shortcutEnabled),
             AppLifecycleUI.row(String(localized: "Key binding"),
@@ -256,7 +286,8 @@ final class ProductSettings: NSObject {
         }
         if verb == "settings" {
             body = ["variant": defaults.string(forKey: "variant") ?? "keeptip",
-                    "auto_repatch": defaults.object(forKey: "autoRepatch") as? Bool ?? true]
+                    "auto_repatch": defaults.object(forKey: "autoRepatch") as? Bool ?? true,
+                    "show_in": AppPlacement.read(defaults).rawValue]
         } else {
             body = ["enabled": shortcuts.enabled, "key": shortcuts.binding.key,
                     "modifiers": shortcuts.binding.modifiers.rawValue, "scope": "application_menu"]
@@ -290,6 +321,11 @@ enum ProductBasicsSelfTest {
         let config = ProductLifecycle.makeConfiguration()
         // A stand-in for the system's login item: this run never registers a real one.
         let loginFixture = LoginItemFixture()
+        // And for the menu bar: no icon appears and no checks start.
+        let bar = MenuBarFixture()
+        var watching: [Bool] = []
+        AppPresence.shared = AppPresence(model: AppModel(readOnly: true), defaults: ProductLifecycle.preferences(),
+                                         surface: bar.surface, watch: { watching.append($0) })
         ProductSettings.install(configuration: config, login: loginFixture.item)
         AppLifecycleUI.install(name: ProductLifecycle.name, configuration: config,
                                updateSource: ProductLifecycle.updateSource(), startConfiguration: false)
@@ -303,6 +339,26 @@ enum ProductBasicsSelfTest {
             settings.variant.selectItem(at: 1); act(settings.variant)
             settings.autoRepatch.state = .off; act(settings.autoRepatch)
             checks["settings.real_control_actions"] = settings.defaults.string(forKey: "variant") == "silent" && !settings.defaults.bool(forKey: "autoRepatch")
+            // "Show in": the popup writes the key `unrevoke settings set show-in` writes, and the icon follows at once.
+            AppPresence.shared.follow()
+            func choose(_ place: AppPlacement) {
+                settings.placement.selectItem(at: AppPlacement.allCases.firstIndex(of: place)!); act(settings.placement)
+            }
+            checks["settings.show_in_starts_in_the_dock"] = settings.placement.indexOfSelectedItem == 0 && bar.events.isEmpty
+                && settings.reopen.isHidden && settings.placementNote.stringValue == L.place_note(.dock)
+                && settings.autoRepatchNote.stringValue == L.guard_note
+            choose(.menuBar)
+            checks["settings.show_in_menu_bar_only"] = settings.defaults.string(forKey: AppPlacement.key) == "menu-bar"
+                && bar.events == ["insert", "reside"] && watching == [true] && settings.reopen.isHidden
+                && settings.placementNote.stringValue == L.place_note(.menuBar)
+                && settings.autoRepatchNote.stringValue == L.guard_noteMenuBar
+            _ = try AppLifecycleUI.shared.offscreenSnapshot(to: directory.appendingPathComponent("settings-menu-bar.png"), appearance: .aqua)
+            choose(.dock)
+            checks["settings.show_in_offers_reopen_and_keeps_the_icon"] = settings.defaults.string(forKey: AppPlacement.key) == "dock"
+                && bar.events == ["insert", "reside"] && watching == [true] && !settings.reopen.isHidden
+                && settings.reopen.action == #selector(ProductSettings.reopenNow)
+                && settings.placementNote.stringValue == L.place_reopenNote
+                && settings.autoRepatchNote.stringValue == L.guard_noteMenuBar
             // "Launch at login" in Settings is the same system login item as the main window's switch.
             let login = loginFixture.item
             loginFixture.state = .enabled          // enabled elsewhere while Settings was closed
