@@ -28,7 +28,7 @@ WeChatUnrevoke reads your WeChat build and lets you manage patches through a nat
 |---|---|
 | Preserve recalled messages | Keep notice mode retains messages and notices in private chats. Group chats preserve messages without notices. Silent mode suppresses notices. |
 | Understand protection | Separate anti-recall, update-blocking and entitlement details. |
-| Recover after updates | Enable automatic reapplication and keep WeChatUnrevoke around: with its main window open, or in the menu bar (Settings) with the window closed. It requires a prior successful patch, WeChat to be quit, and no password. When shown in the Dock only, checks and reminders stop when the window closes. |
+| Recover after updates | Enable automatic reapplication and keep WeChatUnrevoke around: with its main window open, or, from 1.0.20, in the menu bar (Settings) with the window closed. It requires a prior successful patch, WeChat to be quit, and no password. When shown in the Dock only, checks and reminders stop when the window closes. |
 | Builds whose updater cannot be blocked | Anti-recall and the update block run independently: anti-recall is still applied, and the reason the update block is missing is shown. |
 | Sign in to a second account | From v1.0.17: Second WeChat makes a copy (`~/Applications/WeChat2.app`) with its own login and chat history and no extra disk use; after a WeChat update, click Update the copy. |
 | Restore or troubleshoot | Restore patch bytes or copy diagnostics with retained engine output and write errors. |
@@ -44,7 +44,7 @@ The figures below come from a local acceptance build, not the public v1.0.19 dow
 |---|---|---|---|
 | **4.5 MB** (installed 6.6 MB) | **32.5 MB** | **0%** | **392 ms** |
 
-Native SwiftUI with no Python runtime. Reading and patching WeChat is handed to the bundled Swift command-line engine. While the window is open or the menu bar icon is there, it compares a file fingerprint of 5 paths in the WeChat bundle once a minute (under a millisecond) and starts the engine only when WeChat was updated, patched or restored, plus a full check every 30 minutes as a backstop; in the Dock-only mode, checks stop when the window closes. No resident background service. Release builds are stripped of debug symbols.
+Native SwiftUI with no Python runtime. Reading and patching WeChat is handed to the bundled Swift command-line engine. While the window is open (from 1.0.20, also while the menu bar icon is there), it compares a file fingerprint of 5 paths in the WeChat bundle once a minute (under a millisecond) and starts the engine only when WeChat was updated, patched or restored, plus a full check every 30 minutes as a backstop; in the Dock-only mode, checks stop when the window closes. No resident background service. Release builds are stripped of debug symbols.
 
 <sub>v1.0.19 (233) · Mac18,5 / Apple M6 / macOS 27.4 · An LSUIElement copy of the current installed GUI; read-only WeChat checks and offscreen rendering, with no network, patching or preference writes. · measured 2026-12-29. Measured on the listed version and device; the current version and measurement scope are described on this page. Memory uses phys_footprint; CPU is CPU time ÷ wall time over a 60-second sampling window; sizes in decimal MB. Raw data: [perf/lightweight.json](perf/lightweight.json).</sub>
 <!-- lightweight:end -->
