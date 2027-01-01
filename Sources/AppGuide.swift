@@ -2,13 +2,14 @@
 #if os(macOS)
 import AppKit
 import ApplicationServices
+import Combine
 import SwiftUI
 import UserNotifications
 
 /// What one app's guide says. The app supplies its own words (already in its own language); the shell supplies the
 /// sheet, the remembered "seen", the Help menu items, the offline manual opener and the `<command> guide …` commands.
-/// Kept small on purpose (本人 2026-10-21): three sentences and one flow, so someone new needs no walkthrough.
-/// It asks for what the app needs by itself and lets every feature be tried on the spot (本人 2027-01-01：“你这些直接弹出来，让我允许，这些app 功能引导，最起码的”).
+/// Kept small on purpose: three sentences and one flow, so someone new needs no walkthrough.
+/// It asks for what the app needs by itself and lets every feature be tried on the spot.
 struct AppGuideContent {
     /// `action` does the thing for real; the card then has a 「试一下」 button and the guide stays open beside the app.
     struct Step { let symbol: String; let title: String; let detail: String; var action: (() -> Void)? = nil }
@@ -112,8 +113,14 @@ enum AppGuide {
     /// The app's own defaults; an isolated run (APP_LIFECYCLE_SUPPORT_DIR) gets its own domain and never touches them.
     static var defaults: UserDefaults {
         if let isolated = AppUpdatePreferences.isolatedDomain() { return UserDefaults(suiteName: isolated + ".guide") ?? .standard }
-        return .standard
+        return home
     }
+    /// A command that is a link to the app's program runs outside the app: the app's own domain is found from the program it points to.
+    private static let home: UserDefaults = {
+        guard Bundle.main.bundleIdentifier == nil, var at = Bundle.main.executableURL?.resolvingSymlinksInPath() else { return .standard }
+        while at.pathExtension != "app" { guard at.pathComponents.count > 1 else { return .standard }; at.deleteLastPathComponent() }
+        return Bundle(url: at)?.bundleIdentifier.flatMap { UserDefaults(suiteName: $0) } ?? .standard
+    }()
     static var seen: Bool {
         get { defaults.bool(forKey: seenKey) }
         set { defaults.set(newValue, forKey: seenKey) }
@@ -134,18 +141,21 @@ enum AppGuide {
     private static var offered: Set<String> { get { Set(defaults.stringArray(forKey: offeredKey) ?? []) } set { defaults.set(newValue.sorted(), forKey: offeredKey) } }
     static var due: Bool { content.map { c in !seen || c.permissions.contains { ($0.needed || !offered.contains($0.id)) && $0.state() != .granted } } ?? false }
     /// Shows the guide by itself when there is something to say or to ask (`due`). An app that was started in the background
-    /// (at login, after an update) waits until its owner comes to it, unless it cannot work without what is missing.
+    /// (at login, after an update) waits until its owner comes to it, unless it cannot work without what is missing. Opening
+    /// what hangs in the menu bar counts too: that makes a window key without making the app active.
     static func showOnFirstLaunch(over window: NSWindow?) {
         guard due, !offscreen else { if due { requests += 1 }; return }
         if NSApp.isActive || (content?.permissions.contains { $0.needed && $0.state() != .granted } ?? false) { return show(over: window) }
-        guard coming == nil else { return }
-        coming = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
-            coming.map(NotificationCenter.default.removeObserver); coming = nil
-            // Its window comes first.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { if due { show(over: NSApp.mainWindow ?? window) } }
+        guard coming.isEmpty else { return }
+        coming = [NSApplication.didBecomeActiveNotification, NSWindow.didBecomeKeyNotification].map { name in
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
+                coming.forEach(NotificationCenter.default.removeObserver); coming = []
+                // What they came for shows first.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { if due { show(over: NSApp.mainWindow ?? window) } }
+            }
         }
     }
-    private static var coming: NSObjectProtocol?
+    private static var coming: [NSObjectProtocol] = []
     static func settings(_ pane: String) { if !offscreen, let url = URL(string: "x-apple.systempreferences:" + (pane.hasPrefix("com.apple.") ? pane : "com.apple.preference.security?" + pane)) { NSWorkspace.shared.open(url) } }
 
     /// Self-tests and screenshot runs set this: show() then only counts the request and puts nothing on screen.
@@ -263,7 +273,7 @@ enum AppGuide {
         guard var content else { return nil }
         let was = offscreen; offscreen = true; defer { offscreen = was }
         _ = NSApplication.shared
-        content.permissions = content.permissions.map { p in .init(id: p.id, symbol: p.symbol, title: p.title, why: p.why, needed: p.needed, pane: p.pane, state: { .notAsked }, ask: {}) }
+        content.permissions = content.permissions.map { p in .init(id: p.id, symbol: p.symbol, title: p.title, why: p.why, needed: p.needed, pane: p.pane, state: { p.id == "disk" ? .refused : .notAsked }, ask: {}) }
         let view = NSHostingView(rootView: AppGuideView(content: content) {}.background(Color(nsColor: .windowBackgroundColor)))
         view.frame = NSRect(origin: .zero, size: view.fittingSize)
         let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
