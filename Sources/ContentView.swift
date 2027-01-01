@@ -321,6 +321,10 @@ struct ContentView: View {
             } else if model.status != nil {
                 Text(L.second_unavailable).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
             }
+            if model.canOpenAnother {
+                Text(L.second_sharedNote).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Button(L.btn_openAnother) { model.openAnotherWeChat() }
+            }
         }
         .disabled(model.isBusy)
     }

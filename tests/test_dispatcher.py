@@ -276,6 +276,7 @@ if cmd == "doctor":
            "anti_revoke_keeptip": "patched" if patched else "pristine", "anti_revoke_silent": "pristine",
            "update_block": "patched" if state["overall"] == "protected" else "pristine",
            "update_source": "config.json", "verdict": []}}
+    if "multi_instance" in state: doc["multi_instance"] = state["multi_instance"]
     print(json.dumps(doc) if "--json" in argv else "prose " + state["overall"])
     sys.exit(0)
 if cmd in ("patch", "restore"):
@@ -710,6 +711,20 @@ class DispatcherBehaviourTests(unittest.TestCase):
                 return proc
             time.sleep(0.05)
         self.fail("stand-in second WeChat did not appear")
+
+    def test_second_another_needs_the_engine_to_say_so(self):
+        """Only the plan is run here: a real `open -n` would start the stand-in."""
+        for state in ({}, {"multi_instance": "pristine"}):
+            self.set_state(overall="protected", **state)
+            code, out = self.cli_json("second", "another", "--yes")
+            self.assertEqual((code, out["result"]), (65, "refused"), state)
+        self.set_state(overall="protected", multi_instance="patched")
+        code, out = self.cli_json("second", "another", "--dry-run")
+        self.assertEqual((code, out["result"]), (0, "would_open"))
+        self.assertIn("open -n -g " + str(self.wechat), out["message"])
+        self.assertEqual(self.cli_run("second", "another").returncode, 2)  # both share one chat folder: needs --yes
+        one(r'var canOpenAnother: Bool \{ status\?\.multiInstance == "patched" \}', gui("ViewModel.swift"), "gui gate")
+        one(r"configuration\.createsNewApplicationInstance = true\s*NSWorkspace\.shared\.openApplication\(at: URL\(fileURLWithPath: Engine\.weChatPath\)", gui("ViewModel.swift"), "gui second instance")
 
     # help and contract ---------------------------------------------------------
     def test_every_help_exits_zero_with_trailing_newline(self):

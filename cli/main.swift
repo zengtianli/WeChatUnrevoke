@@ -1132,7 +1132,7 @@ unrevoke — WeChatUnrevoke 命令行。界面给人用，命令行给 Agent 用
   unrevoke restore --yes [-a <app>] [--sudo] [--dry-run] [--json]                     还原微信
   unrevoke settings set variant <keeptip|silent> | auto-repatch <on|off> | show-in <dock|menu-bar|both> [--json]
   unrevoke config refresh [--dry-run] [--json]    联网更新补丁库（与界面启动时同一规则）
-  unrevoke second [status|make|open|remove --yes] [--dry-run] [--json]   第二个微信（多开副本）：查看、创建/更新、打开、移除
+  unrevoke second [status|make|open|another --yes|remove --yes] [--dry-run] [--json]   第二个微信：查看、创建/更新副本、打开、同一个微信再开一个、移除
   unrevoke second make --quit-second --yes | remove --yes --quit-second   副本正在运行时先请求它退出再继续（= 「退出第二个微信并继续」）
   unrevoke shortcuts on|off --yes | set cmd-r|shift-cmd-r|option-cmd-r --yes [--json]   「启用重新检查快捷键」与「按键组合」
 \(AppLifecycleCLI.helpLanguageSet("unrevoke"))
@@ -1281,6 +1281,7 @@ unrevoke second — 第二个微信（多开副本；= 界面的「第二个微�
 用法：unrevoke second [status] [--json]
       unrevoke second make [--quit-second --yes] [--dry-run] [--json]
       unrevoke second open [--json]
+      unrevoke second another --yes [--dry-run] [--json]
       unrevoke second remove --yes [--quit-second] [--dry-run] [--json]
 
   status   只读：副本在不在、版本、是否在运行、是否落后于主微信（缺省动作）
@@ -1288,6 +1289,8 @@ unrevoke second — 第二个微信（多开副本；= 界面的「第二个微�
            不需要管理员；整包克隆后关掉副本的内置更新器、换成自己的包名并重签，约半分钟。
            --dry-run 只给出将要执行的引擎命令
   open     在后台打开副本
+  another  同一个主微信再开一个（= 界面的「再开一个微信」），两边共用数据文件夹，不用迁移聊天记录；新窗口要登另一个账号，
+           同一账号不要两边都登（需 --yes）。引擎没报告 multi_instance = patched 时以 65 拒绝
   remove   把副本移到废纸篓（需 --yes）；聊天记录在 ~/Library/Containers/com.tencent.xinWeChat2，不动。
            --dry-run 只说会做什么
   --quit-second  副本正在运行时，先请求它正常退出、等它连同辅助进程退净再继续（= 界面的「退出第二个微信并继续」）。
@@ -1414,6 +1417,23 @@ func secondCommand(_ args: [String]) -> Never {
         let opened = run("/usr/bin/open", ["-g", path], environment: clean)
         guard opened.code == 0 else { finish(false, Code.failed, "failed", opened.combined) }
         finish(true, Code.ok, "opened", "已在后台打开 \(path)")
+    case "another":
+        requireEngine(json: json)
+        let mainPath = state["main_path"] as! String
+        guard fm.fileExists(atPath: mainPath) else { finish(false, Code.noApp, "refused", "找不到主微信 \(mainPath)") }
+        guard doctorStatus(mainPath).status?["multi_instance"] as? String == "patched" else {
+            finish(false, Code.refused, "refused", "这个微信现在不能直接再开一个：补丁库没有这个版本的点，或还没打补丁。可用 unrevoke second make 做副本")
+        }
+        let arguments = ["-n", "-g", mainPath]
+        if dryRun { finish(true, Code.ok, "would_open", "将执行：open " + arguments.joined(separator: " "), ["dry_run": true]) }
+        guard parsed.flags.contains("--yes") else {
+            usageError("两边共用同一份数据：新窗口要登另一个账号，同一账号不要两边都登。确认请加 --yes（界面里是确认对话框）", json: json, help: secondHelp)
+        }
+        var clean = env
+        clean["TZ"] = nil
+        let opened = run("/usr/bin/open", arguments, environment: clean)
+        guard opened.code == 0 else { finish(false, Code.failed, "failed", opened.combined) }
+        finish(true, Code.ok, "opened", "已在后台再开一个 \(mainPath)，新窗口登另一个账号")
     case "remove":
         guard parsed.flags.contains("--yes") else { usageError("remove 需要 --yes 确认", json: json, help: secondHelp) }
         guard exists else { finish(true, Code.ok, "absent", "没有第二个微信，无需移除") }

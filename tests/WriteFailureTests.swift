@@ -87,6 +87,12 @@ struct WriteFailureTests {
         reported["available_variants"] = ["keeptip", "silent"]
         let both = try decoder.decode(DoctorStatus.self, from: JSONSerialization.data(withJSONObject: reported))
         precondition(both.onlyVariant == nil)
+        precondition(legacy.multiInstance == nil && both.multiInstance == nil)
+        reported["multi_instance"] = "patched"
+        precondition(try decoder.decode(DoctorStatus.self, from: JSONSerialization.data(withJSONObject: reported)).multiInstance == "patched")
+        // Started at login, the window stays away only where the menu bar icon is there instead.
+        precondition(!AppPlacement.dock.startsWithoutWindow(atLogin: true))
+        precondition([AppPlacement.menuBar, .both].allSatisfy { $0.startsWithoutWindow(atLogin: true) && !$0.startsWithoutWindow(atLogin: false) })
         precondition(diagnosed.hostArch == "x86_64" && !diagnosed.archSupported
                      && diagnosed.writeBlockers == ["needsAdmin", "immutable"])
         let locked = EngineError.writeFailure(code: 1, output: """

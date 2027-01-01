@@ -266,6 +266,24 @@ final class UnrevokeAppDelegate: NSObject, NSApplicationDelegate, UNUserNotifica
         guard !LaneSignal.quiet else { return }
         AppPresence.shared.openMainWindow = { [weak self] in self?.showMainWindow?() }
         AppPresence.shared.follow()
+        guard Self.launchedAtLogin else { return }
+        // No window comes up at login, so nothing else would start the checks "Start at login" is there for.
+        AppModel.shared.start(for: .login)
+        if AppPlacement.read(ProductLifecycle.preferences()).startsWithoutWindow(atLogin: true) { closeFirstWindow() }
+    }
+
+    private static var launchedAtLogin: Bool {
+        guard let event = NSAppleEventManager.shared().currentAppleEvent, event.eventID == AEEventID(kAEOpenApplication) else { return false }
+        return event.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == OSType(keyAELaunchedAsLogInItem)
+    }
+
+    /// SwiftUI opens its window around the end of launching, sometimes a little later. Close that one window, then stop
+    /// looking: any later one was asked for.
+    private func closeFirstWindow(attempts: Int = 20) {
+        let windows = NSApp.windows.filter(MenuBarResident.isMainWindow)
+        windows.forEach { $0.close() }
+        guard windows.isEmpty, attempts > 0 else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in self?.closeFirstWindow(attempts: attempts - 1) }
     }
 
     /// Opened again from Finder, Spotlight or the Dock with no window up: the way back in even when the menu bar icon

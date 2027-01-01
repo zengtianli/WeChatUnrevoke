@@ -19,7 +19,8 @@ final class AppModel: ObservableObject {
     /// The app's one model: the main window and the menu bar icon show and drive the same state.
     static let shared = AppModel()
     /// What keeps the background checks going. They run while at least one of these is there.
-    enum Watcher: Hashable { case window, menuBar }
+    /// `login`: started by the system at login, which opens no window; holds the checks until a window takes over.
+    enum Watcher: Hashable { case window, menuBar, login }
     @Published private(set) var watchers: Set<Watcher> = []
     /// The menu bar icon is there, so closing the main window does not stop the checks.
     var outlivesWindow: Bool { watchers.contains(.menuBar) }
@@ -118,6 +119,7 @@ final class AppModel: ObservableObject {
     func start(for watcher: Watcher = .window) {
         guard watchers.insert(watcher).inserted else { return }
         guard watchers.count == 1 else {
+            if watcher == .window { watchers.remove(.login) }
             // 已经有人看着：不再起第二份定时器。打开主窗口时补一次体检；首次体检还没回来就不重复。
             if watcher == .window, status != nil || checkIssue != nil { Task { await refresh() } }
             return
@@ -531,6 +533,18 @@ final class AppModel: ObservableObject {
         case .unsupportedBuild: return status.installChannel == "appStore"
         default: return true
         }
+    }
+
+    /// 同一个微信能直接再开一个（引擎报告单实例检查已解除）。补丁库没有这个版本的点时不出现。
+    var canOpenAnother: Bool { status?.multiInstance == "patched" }
+
+    /// 再开一个主微信的进程，两边共用数据文件夹；先说清要登另一个账号。
+    func openAnotherWeChat() {
+        guard !isBusy, !readOnly, canOpenAnother,
+              confirm(title: L.flow_anotherConfirm, body: L.flow_anotherBody, ok: L.btn_openAnother) else { return }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.createsNewApplicationInstance = true
+        NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: Engine.weChatPath), configuration: configuration)
     }
 
     /// 副本落后于主微信（微信升级过）。

@@ -1412,6 +1412,57 @@
         }
       }
     },
+    "Open WeChat again": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open WeChat again"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再开一个微信"
+          }
+        }
+      }
+    },
+    "Open WeChat again?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open WeChat again?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再开一个微信？"
+          }
+        }
+      }
+    },
+    "Or open this same WeChat once more: both windows use the same chat folder, so nothing has to be moved. Sign in to a different account in the new window.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Or open this same WeChat once more: both windows use the same chat folder, so nothing has to be moved. Sign in to a different account in the new window."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "也可以把这个微信再开一个：两个窗口用同一个聊天文件夹，不用迁移聊天记录。新窗口里登另一个账号。"
+          }
+        }
+      }
+    },
     "Original engine verdict": {
       "extractionState": "manual",
       "localizations": {
@@ -2003,6 +2054,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "显示在"
+          }
+        }
+      }
+    },
+    "Sign in to a different account in the new window. Never use the same account in both: they would write the same chat history at once. If that account signs in automatically, turn automatic sign-in off first.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in to a different account in the new window. Never use the same account in both: they would write the same chat history at once. If that account signs in automatically, turn automatic sign-in off first."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新窗口里请登另一个账号。同一个账号不要两边都登，否则两边会同时写同一份聊天记录。这个账号如果开了自动登录，先关掉再用。"
           }
         }
       }

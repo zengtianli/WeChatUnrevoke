@@ -57,6 +57,8 @@ struct DoctorStatus: Decodable, Equatable {
     /// "patched" / "pristine" / "unknown"，该 build 没有这个 target 时为 nil
     let antiRevokeSilent: String?
     let antiRevokeKeeptip: String?
+    /// "patched" → 同一个微信可以直接再开一个；旧引擎、或补丁库没有这个版本的点时为 nil
+    let multiInstance: String?
     let updateBlock: String?
     let updateSource: String
     let verdict: [String]
@@ -67,7 +69,7 @@ struct DoctorStatus: Decodable, Equatable {
         case hostArch, archSupported, writeBlockers, availableVariants
         case appPath, configKnown, configTargets, sip, running, writable
         case signature, entitlementsOk, entitlementKeyCount
-        case antiRevokeSilent, antiRevokeKeeptip, updateBlock, updateSource, verdict, nextCommand
+        case antiRevokeSilent, antiRevokeKeeptip, multiInstance, updateBlock, updateSource, verdict, nextCommand
     }
 
     init(from decoder: any Decoder) throws {
@@ -95,6 +97,7 @@ struct DoctorStatus: Decodable, Equatable {
         entitlementKeyCount = try c.decodeIfPresent(Int.self, forKey: .entitlementKeyCount) ?? 0
         antiRevokeSilent = try c.decodeIfPresent(String.self, forKey: .antiRevokeSilent)
         antiRevokeKeeptip = try c.decodeIfPresent(String.self, forKey: .antiRevokeKeeptip)
+        multiInstance = try c.decodeIfPresent(String.self, forKey: .multiInstance)
         updateBlock = try c.decodeIfPresent(String.self, forKey: .updateBlock)
         updateSource = try c.decodeIfPresent(String.self, forKey: .updateSource) ?? ""
         verdict = try c.decodeIfPresent([String].self, forKey: .verdict) ?? []
@@ -136,6 +139,8 @@ enum AppPlacement: String, CaseIterable {
     static func read(_ defaults: UserDefaults) -> AppPlacement {
         AppPlacement(rawValue: defaults.string(forKey: key) ?? "") ?? .dock
     }
+    /// Started by the system at login with the icon in the menu bar: the checks run from there, no window comes up.
+    func startsWithoutWindow(atLogin: Bool) -> Bool { atLogin && self != .dock }
 }
 
 // =============================================================================
@@ -247,6 +252,10 @@ enum L {
     static func second_ready(_ version: String) -> String { String(localized: "Ready · version \(version)") }
     static func second_outdated(_ copy: String, _ main: String) -> String { String(localized: "The copy is still version \(copy); WeChat is now \(main). Update the copy to match.") }
     static var second_unavailable: String { String(localized: "Not available for this WeChat yet: a copy only lasts when its built-in updater can be blocked, and this version is not supported yet.") }
+    static var second_sharedNote: String { String(localized: "Or open this same WeChat once more: both windows use the same chat folder, so nothing has to be moved. Sign in to a different account in the new window.") }
+    static var btn_openAnother: String { String(localized: "Open WeChat again") }
+    static var flow_anotherConfirm: String { String(localized: "Open WeChat again?") }
+    static var flow_anotherBody: String { String(localized: "Sign in to a different account in the new window. Never use the same account in both: they would write the same chat history at once. If that account signs in automatically, turn automatic sign-in off first.") }
     static var btn_secondCreate: String { String(localized: "Create second WeChat") }
     static var btn_secondUpdate: String { String(localized: "Update the copy") }
     static var btn_secondOpen: String { String(localized: "Open") }
