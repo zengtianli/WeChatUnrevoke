@@ -299,7 +299,7 @@ final class AppModel: ObservableObject {
         guard autoRepatch, defaults.bool(forKey: Keys.everProtected), !isBusy, !automaticWriteBlocked else { return }
 
         // 够得着就自己打回去：不用密码、微信没开、补丁库认识这个版本。
-        if !fresh.needsAdmin && !fresh.running && fresh.configKnown {
+        if !fresh.needsAdmin && !fresh.leavesOriginal && !fresh.running && fresh.configKnown {
             guard beginWrite(automatic: true) else {
                 // 命令行正在写：这次不插手，下一跳定时检查再看结果。
                 checkedFingerprint = nil
@@ -427,7 +427,7 @@ final class AppModel: ObservableObject {
         guard !isBusy, !readOnly else { return }
         guard let current = status else { return }
         guard confirm(title: L.flow_restoreConfirm,
-                      body: current.running ? L.flow_restoreRunningBody : L.flow_restoreBody,
+                      body: current.running ? L.flow_restoreRunningBody : (status?.keptOriginals.contains { $0.matchesInstalled } == true ? L.flow_restoreKeptBody : L.flow_restoreBody),
                       ok: current.running ? L.btn_quitAndRestore : L.btn_restore) else { return }
         guard beginWrite() else { return }
         defer { endWrite() }
@@ -673,6 +673,7 @@ final class AppModel: ObservableObject {
         install channel: \(s.installChannel ?? "unknown")
         host arch      : \(s.hostArch ?? "unknown")  arch supported: \(s.archSupported)
         write blockers : \(s.writeBlockers.isEmpty ? "none" : s.writeBlockers.joined(separator: ", "))
+        write method   : \(s.writeMethod ?? "n/a")  kept originals: \(s.keptOriginals.isEmpty ? "none" : s.keptOriginals.map { ($0.build ?? "?") + ($0.matchesInstalled ? "" : " (stale)") }.joined(separator: ", "))
         config known   : \(s.configKnown)  targets: \(s.configTargets.joined(separator: ", "))
         sip            : \(s.sip)
         running        : \(s.running)

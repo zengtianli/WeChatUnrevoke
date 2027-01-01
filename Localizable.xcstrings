@@ -1463,6 +1463,23 @@
         }
       }
     },
+    "Original WeChat kept beside it": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Original WeChat kept beside it"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "留在旁边的微信原版"
+          }
+        }
+      }
+    },
     "Original engine verdict": {
       "extractionState": "manual",
       "localizations": {
@@ -2058,6 +2075,23 @@
         }
       }
     },
+    "Show in Finder": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show in Finder"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在访达中显示"
+          }
+        }
+      }
+    },
     "Sign in to a different account in the new window. Never use the same account in both: they would write the same chat history at once. If that account signs in automatically, turn automatic sign-in off first.": {
       "extractionState": "manual",
       "localizations": {
@@ -2326,6 +2360,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "消息留着，私聊里仍然显示「对方撤回了一条消息」——你知道对方撤了什么，也知道对方撤过。群聊目前只保留消息、不出提示。"
+          }
+        }
+      }
+    },
+    "The original WeChat kept beside it is put back as it was. Anti-recall stops working.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The original WeChat kept beside it is put back as it was. Anti-recall stops working."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "把留在旁边的微信原版原样换回来。防撤回会失效。"
           }
         }
       }
@@ -3159,6 +3210,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "不适用"
+          }
+        }
+      }
+    },
+    "older version, no longer needed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "older version, no longer needed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "旧版本的，已经用不上"
           }
         }
       }

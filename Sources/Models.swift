@@ -41,6 +41,17 @@ struct DoctorStatus: Decodable, Equatable {
     let archSupported: Bool
     /// 引擎从文件系统读到的写入障碍（needsAdmin / immutable / aclDeny / readOnlyVolume）。
     let writeBlockers: [String]
+    /// 引擎会怎么写：inPlace 原地改 / replace 做好一份再换上去（App Store 版，不用管理员）/ administrator；旧引擎为 nil。
+    let writeMethod: String?
+    /// 换上去那条路留在微信旁边的原包；还原时换回与现装版本相同的那份。
+    let keptOriginals: [KeptOriginal]
+    struct KeptOriginal: Decodable, Equatable {
+        let path: String
+        let build: String?
+        let matchesInstalled: Bool
+    }
+    /// 每换一次就多留一份原包（归 root，删它要本人动手），所以这条路不在后台自动走，只提醒。
+    var leavesOriginal: Bool { writeMethod == "replace" }
     /// 这个 build 在本机架构上有补丁点的防撤回方式；旧引擎不提供时为 nil（两种都照常提供）。
     let availableVariants: [String]?
     let appPath: String
@@ -66,7 +77,7 @@ struct DoctorStatus: Decodable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case overall, build, fullVersion, shortVersion, installChannel
-        case hostArch, archSupported, writeBlockers, availableVariants
+        case hostArch, archSupported, writeBlockers, writeMethod, keptOriginals, availableVariants
         case appPath, configKnown, configTargets, sip, running, writable
         case signature, entitlementsOk, entitlementKeyCount
         case antiRevokeSilent, antiRevokeKeeptip, multiInstance, updateBlock, updateSource, verdict, nextCommand
@@ -83,6 +94,8 @@ struct DoctorStatus: Decodable, Equatable {
         archSupported = try c.decodeIfPresent(Bool.self, forKey: .archSupported) ?? true
         writeBlockers = try c.decodeIfPresent([String].self, forKey: .writeBlockers) ?? []
         availableVariants = try c.decodeIfPresent([String].self, forKey: .availableVariants)
+        writeMethod = try c.decodeIfPresent(String.self, forKey: .writeMethod)
+        keptOriginals = try c.decodeIfPresent([KeptOriginal].self, forKey: .keptOriginals) ?? []
         appPath = try c.decode(String.self, forKey: .appPath)
         configKnown = try c.decode(Bool.self, forKey: .configKnown)
         configTargets = try c.decodeIfPresent([String].self, forKey: .configTargets) ?? []
@@ -243,6 +256,7 @@ enum L {
     static var flow_doneProtect: String { String(localized: "Done. WeChat has been reopened.") }
     static var flow_doneRestore: String { String(localized: "Restored to stock. WeChat's auto-updater is live again.") }
     static var flow_restoreConfirm: String { String(localized: "Restore WeChat to stock?") }
+    static var flow_restoreKeptBody: String { String(localized: "The original WeChat kept beside it is put back as it was. Anti-recall stops working.") }
     static var flow_restoreBody: String { String(localized: "Every patch point is written back to its original bytes and the bundle is re-signed. Anti-recall stops working and WeChat's auto-updater comes back.") }
     static var flow_restoreRunningBody: String { String(localized: "WeChat will quit and reopen after restoration. Anti-recall will stop working and any blocked automatic updates will be enabled again.") }
 
@@ -335,6 +349,9 @@ enum L {
     static var det_sip: String { String(localized: "SIP") }
     static var det_signature: String { String(localized: "Signature") }
     static var det_entitlements: String { String(localized: "Entitlements") }
+    static var det_kept: String { String(localized: "Original WeChat kept beside it") }
+    static var det_keptStale: String { String(localized: "older version, no longer needed") }
+    static var btn_reveal: String { String(localized: "Show in Finder") }
     static var det_admin: String { String(localized: "Engine requests administrator authorization") }
     static var det_yes: String { String(localized: "Yes") }
     static var det_no: String { String(localized: "No") }

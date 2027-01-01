@@ -91,6 +91,13 @@ struct WriteFailureTests {
         reported["multi_instance"] = "patched"
         let twice = try decoder.decode(DoctorStatus.self, from: JSONSerialization.data(withJSONObject: reported))
         precondition(twice.multiInstance == "patched")
+        // An App Store WeChat the engine replaces as a whole: no password, but not in the background either.
+        precondition(!twice.leavesOriginal && twice.keptOriginals.isEmpty)
+        reported["writable"] = true
+        reported["write_method"] = "replace"
+        reported["kept_originals"] = [["path": "/Applications/WeChat-1-before-wechattweak", "build": "1", "matches_installed": false]]
+        let replaced = try decoder.decode(DoctorStatus.self, from: JSONSerialization.data(withJSONObject: reported))
+        precondition(!replaced.needsAdmin && replaced.leavesOriginal && replaced.keptOriginals.first?.matchesInstalled == false)
         // Started at login, the window stays away only where the menu bar icon is there instead.
         precondition(!AppPlacement.dock.startsWithoutWindow(atLogin: true))
         precondition([AppPlacement.menuBar, .both].allSatisfy { $0.startsWithoutWindow(atLogin: true) && !$0.startsWithoutWindow(atLogin: false) })

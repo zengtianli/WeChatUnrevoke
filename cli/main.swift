@@ -1144,7 +1144,7 @@ unrevoke — WeChatUnrevoke 命令行。界面给人用，命令行给 Agent 用
 失败的短码：用法错误与只读命令在 "error"（usage、no_app、not_wechat、engine、timeout、engine_missing、
 no_config、invalid_config）；patch、restore 在 "result"（refused / failed）与 "reason"；config refresh 在 "result"。
 shortcuts 与共享层（config status|export|import|sync|language、update）失败给 {"ok": false, "error": {"code", "message"}}。
-  doctor          引擎的体检对象 {overall, build, app_path, config_known, config_targets, running, writable, sip,
+  doctor          引擎的体检对象 {overall, build, app_path, config_known, config_targets, running, writable, write_method, kept_originals, multi_instance, sip,
                   signature, entitlements_ok, entitlement_key_count, anti_revoke_keeptip, anti_revoke_silent,
                   update_block, update_source, verdict[, sparkle, next_command, is_copy]} 加 {bundle_id, is_main_wechat}；
                   overall 是唯一判决

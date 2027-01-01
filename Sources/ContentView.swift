@@ -253,6 +253,18 @@ struct ContentView: View {
                     .padding(.vertical, 6)
                     Divider()
                 }
+                ForEach(model.status?.keptOriginals ?? [], id: \.path) { old in
+                    HStack {
+                        Text(L.det_kept).foregroundStyle(.secondary)
+                        Spacer()
+                        Text((old.build ?? "?") + (old.matchesInstalled ? "" : " · " + L.det_keptStale)).monospacedDigit()
+                        Button(L.btn_reveal) { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: old.path)]) }
+                            .controlSize(.small)
+                    }
+                    .font(.callout)
+                    .padding(.vertical, 6)
+                    Divider()
+                }
             }
             .padding(.top, 6)
         } label: {
