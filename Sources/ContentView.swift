@@ -34,7 +34,7 @@ struct ContentView: View {
     }
 
     func refresh() async { await model.refresh() }
-    /// The recheck button and ⌘R: also re-download the patch database while the build is unsupported.
+    /// The recheck button and ⌘R: check, then download the patch database and check again if it changed.
     func recheck() async { await model.recheck() }
     func close() { model.stop() }
 
@@ -170,7 +170,7 @@ struct ContentView: View {
                 }
                 if model.checkIssue == .missingWeChat ||
                     (model.checkIssue == nil && [.protected, .antiRevokeOnly, .brokenBundle, .mixed].contains(model.status?.overall)) {
-                    Button(L.btn_recheck) { Task { await refresh() } }.controlSize(.large)
+                    Button(L.btn_recheck) { Task { await recheck() } }.controlSize(.large)
                 } else if model.updatingConfig {
                     ProgressView().controlSize(.small)
                     Text(L.flow_updatingConfig).font(.callout).foregroundStyle(.secondary)
@@ -545,6 +545,13 @@ struct MenuBarPreview: View {
 /// and a doctor-only fixture executable; this never operates on installed WeChat.
 @MainActor
 enum NativeUISelfTest {
+    private final class NoNetwork: URLProtocol {
+        override class func canInit(with request: URLRequest) -> Bool { true }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+        override func startLoading() { client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet)) }
+        override func stopLoading() {}
+    }
+
     static func launch() {
         let app = NSApplication.shared
         app.setActivationPolicy(.prohibited)
@@ -579,6 +586,8 @@ enum NativeUISelfTest {
         try require(Engine.secondWeChatPath.hasPrefix(fixture.path + "/"), "The second WeChat must be a disposable location too")
         try require(!UserDefaults.standard.bool(forKey: "autoRepatch"), "Automatic writes must be disabled")
         defer { UserDefaults.standard.removePersistentDomain(forName: bundleID) }
+        // "Check again" also downloads the patch database; a real one would change the states and captures below.
+        URLProtocol.registerClass(NoNetwork.self)
         // Every confirmation is declined and recorded; "Download WeChat" is recorded, not opened.
         var confirms: [String] = [], opened: [URL] = []
         let model = AppModel(confirmAction: { _, _, ok in confirms.append(ok); return false },
@@ -629,7 +638,7 @@ enum NativeUISelfTest {
         }
 
         try state("protected")
-        await view.refresh() // The same asynchronous action used by the recheck button.
+        await view.refresh() // The check the recheck button starts with.
         try await Task.sleep(for: .milliseconds(250))
         checks["refresh_decodes_build_and_entitlements"] = model.status?.overall == .protected
             && model.status?.build == "90001" && model.status?.entitlementKeyCount == 3

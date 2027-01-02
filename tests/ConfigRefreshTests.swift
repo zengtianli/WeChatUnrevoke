@@ -3,7 +3,7 @@ import Foundation
 // #12: the startup download of config.json failed once, and "Check again" only re-ran doctor, so the
 // app stayed on "not supported yet" although the published patch list already had the build.
 // Runs the real AppModel -> Engine path with a stubbed network and an engine fixture that reports
-// the build as known only when the config it is handed (-c) lists it.
+// the build as known only when the config it is handed (-c) lists it, and names that config's patch targets.
 @main
 struct ConfigRefreshTests {
     static let build = "270135"
@@ -14,6 +14,8 @@ struct ConfigRefreshTests {
         let support = resources.appendingPathComponent("support")
         let app = resources.appendingPathComponent("WeChat.app")
         let patchMarker = resources.appendingPathComponent("patched")
+        let patchHold = resources.appendingPathComponent("patch-hold")
+        let doctorRuns = resources.appendingPathComponent("doctor-runs")
         try fm.createDirectory(at: app, withIntermediateDirectories: true)
         let defaults = UserDefaults.standard
         defaults.set(app.path, forKey: "weChatPath")
@@ -32,12 +34,15 @@ struct ConfigRefreshTests {
         for arg in "$@"; do [ "$prev" = "-c" ] && config="$arg"; prev="$arg"; done
         case "$1" in
           doctor)
+            echo run >> \(Engine.shellQuote(doctorRuns.path))
+            target=revoke; [ -n "$config" ] && /usr/bin/grep -q 'revoke-fixed' "$config" && target=revoke-fixed
             if [ -n "$config" ] && /usr/bin/grep -q '"\(build)"' "$config"; then
-              echo '{"overall":"unprotected","build":"\(build)","app_path":"x","config_known":true,"config_targets":["arm64"],"running":false,"writable":true,"entitlements_ok":true,"entitlement_key_count":17}'
+              echo '{"overall":"unprotected","build":"\(build)","app_path":"x","config_known":true,"config_targets":["'$target'"],"running":false,"writable":true,"entitlements_ok":true,"entitlement_key_count":17}'
             else
               echo '{"overall":"unsupportedBuild","build":"\(build)","app_path":"x","config_known":false,"running":false,"writable":true,"entitlements_ok":true,"entitlement_key_count":17}'
             fi;;
-          patch|restore) /usr/bin/touch \(Engine.shellQuote(patchMarker.path)); exit 0;;
+          patch|restore) /usr/bin/touch \(Engine.shellQuote(patchMarker.path))
+            while [ -e \(Engine.shellQuote(patchHold.path)) ]; do /bin/sleep 0.05; done; exit 0;;
           *) exit 99;;
         esac
         """
@@ -58,6 +63,7 @@ struct ConfigRefreshTests {
 
         URLProtocol.registerClass(StubServer.self)
         func cached() -> Data { (try? Data(contentsOf: Engine.cachedConfigURL)) ?? Data() }
+        func checks() -> Int { ((try? String(contentsOf: doctorRuns, encoding: .utf8)) ?? "").split(separator: "\n").count }
 
         // 1. Launch while the download fails: unsupported, and the failure is kept with its reason.
         StubServer.reply = .offline
@@ -90,15 +96,36 @@ struct ConfigRefreshTests {
         precondition(model.diagnosticsReport?.contains("lists build: yes") == true)
         precondition(!fm.fileExists(atPath: patchMarker.path), "recognising a build must not write WeChat unasked")
 
-        // 4. Other states keep the button doctor-only.
-        await model.recheck()
-        precondition(StubServer.requests == 2)
-
-        // 5. Same number of builds, corrected content: counts as an update. Same bytes: unchanged.
+        // 4. A build that is already recognised gets corrected patches too (#12, #17). Same number of builds,
+        // corrected content: counts as an update, and the state shown comes from a check made with it.
+        precondition(model.status?.configTargets == ["revoke"])
         let corrected = try list(oldVersions + [build], marker: "-fixed")
         StubServer.reply = .ok(corrected)
-        let fixed = await model.updateConfig()
-        precondition(fixed == .updated && cached() == corrected)
+        model.toast = nil
+        var ran = checks()
+        await model.recheck()
+        precondition(StubServer.requests == 3, "recheck must download in every state, not only while unsupported")
+        precondition(model.configRefresh == .updated && cached() == corrected)
+        precondition(checks() == ran + 2, "check first, then once more with the new list")
+        precondition(model.status?.overall == .unprotected && model.status?.configTargets == ["revoke-fixed"],
+                     "the corrected patch must be in use, got \(String(describing: model.status?.configTargets))")
+        precondition(model.toast == L.foot_configUpdated)
+        precondition(!fm.fileExists(atPath: patchMarker.path), "a corrected patch must not write WeChat unasked")
+
+        // 5. Recheck while offline, then with nothing new: the first check's result stands, and nothing is announced.
+        for (reply, expected) in [(StubServer.Reply.offline, "failed: network error"), (.ok(corrected), "unchanged")] {
+            StubServer.reply = reply
+            model.toast = nil
+            ran = checks()
+            let asked = StubServer.requests
+            await model.recheck()
+            precondition(StubServer.requests == asked + 1 && model.configRefresh?.diagnostic.hasPrefix(expected) == true,
+                         "expected \(expected), got \(String(describing: model.configRefresh))")
+            precondition(checks() == ran + 1)
+            precondition(model.status?.overall == .unprotected && model.status?.configTargets == ["revoke-fixed"])
+            precondition(model.checkIssue == nil && model.errorMessage == nil && model.toast == nil && !model.updatingConfig)
+            precondition(cached() == corrected, "a recheck with nothing new changed the cache")
+        }
         let again = await model.updateConfig()
         precondition(again == .unchanged)
 
@@ -154,6 +181,18 @@ struct ConfigRefreshTests {
         precondition(Engine.activeConfigURL() == shipped)
         try fm.setAttributes([.modificationDate: Date().addingTimeInterval(3600)], ofItemAtPath: Engine.cachedConfigURL.path)
         precondition(Engine.activeConfigURL() == Engine.cachedConfigURL)
+
+        // 10. ⌘R while WeChat is being patched leaves the list alone: the write and the check after it must read the same one.
+        fm.createFile(atPath: patchHold.path, contents: nil)
+        let writing = Task { await model.protectNow() }
+        for _ in 0..<200 where !fm.fileExists(atPath: patchMarker.path) { try await Task.sleep(for: .milliseconds(25)) }
+        precondition(model.isBusy && fm.fileExists(atPath: patchMarker.path))
+        let duringWrite = StubServer.requests
+        await model.recheck()
+        precondition(StubServer.requests == duringWrite && model.isBusy, "recheck must do nothing while a write is in progress")
+        try fm.removeItem(at: patchHold)
+        await writing.value
+        precondition(!model.isBusy)
 
         print("ConfigRefreshTests passed (\(StubServer.requests) stubbed requests)")
     }

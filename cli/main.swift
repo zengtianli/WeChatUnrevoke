@@ -398,7 +398,7 @@ func engineConfig(_ parsed: Parsed) -> [String] {
 }
 
 let doctorHelp = """
-unrevoke doctor — 体检微信（只读，= 界面的状态卡、详情与「重新检查」）
+unrevoke doctor — 体检微信（只读，= 界面的状态卡与详情；「重新检查」还会下载补丁库，要一样就先跑 unrevoke config refresh）
 
 用法：unrevoke doctor [-a <WeChat.app>] [-c <config.json>] [--json]
 

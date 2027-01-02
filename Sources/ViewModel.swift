@@ -209,12 +209,16 @@ final class AppModel: ObservableObject {
         return result
     }
 
-    /// 「重新检查」。还没收录这个版本时先重新拉补丁库再体检：只体检的话，
-    /// 启动时那一次下载失败后怎么点都停在「还没收录」（#12）。其他状态只体检。
+    /// 「重新检查」。任何状态都先体检再拉补丁库，有新内容就用它再体检一次：没收录的版本等的是它（#12），
+    /// 已支持的版本也会收到改进过的补丁（2027-01-02 #17），只体检就得重开 App 才拿得到。
+    /// 没拉到或没变化，停在第一次体检的结果。正在写微信时不拉：写入和写后的体检要读同一份补丁库。
     func recheck() async {
-        guard status?.overall == .unsupportedBuild else { return await refresh() }
-        if await updateConfig() == .updated { toast = L.foot_configUpdated }
         await refresh()
+        guard !isBusy else { return }
+        if await updateConfig() == .updated {
+            toast = L.foot_configUpdated
+            await refresh()
+        }
     }
 
     /// 会随「更新 / 打补丁 / 还原 / 重签 / 改权限」变化的几个路径的 inode、大小、
