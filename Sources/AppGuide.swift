@@ -81,18 +81,28 @@ extension AppGuideContent.Permission {
     }
     static func notifications(_ why: String, needed: Bool = false, options: UNAuthorizationOptions = [.alert, .sound, .badge]) -> Self {
         .init(id: "notifications", symbol: "bell.badge", title: t("Notifications", "通知"), why: why, needed: needed, pane: "com.apple.Notifications-Settings.extension?id=" + (Bundle.main.bundleIdentifier ?? ""), state: {
-            guard bundled else { return .notAsked }
+            guard !AppGuide.offscreen, let noticesAnswer else { return .notAsked }
             // The system answers later; the guide looks again in a moment.
-            UNUserNotificationCenter.current().getNotificationSettings { s in
-                let now: AppGuideContent.Access = s.authorizationStatus == .notDetermined ? .notAsked : s.authorizationStatus == .denied ? .refused : .granted
-                DispatchQueue.main.async { notices = now }
-            }
-            return notices
-        }, ask: { if bundled { UNUserNotificationCenter.current().requestAuthorization(options: options) { _, _ in } } })
+            noticesAnswer { now in DispatchQueue.main.async { notices = now } }
+            return notices ?? .granted // not answered yet: nothing is missing. Who decides on it waits first (`settle`).
+        }, ask: { if bundled, !AppGuide.offscreen { UNUserNotificationCenter.current().requestAuthorization(options: options) { _, _ in } } })
     }
-    private static var notices: AppGuideContent.Access = .granted // until the system has said otherwise, nothing is missing
+    private static var notices: AppGuideContent.Access?
     /// UserNotifications ends a process that is no app.
-    private static var bundled: Bool { Bundle.main.bundleURL.pathExtension == "app" && !AppGuide.offscreen }
+    private static let bundled = Bundle.main.bundleURL.pathExtension == "app"
+    /// The system's answer about notifications; nil outside an app. Tests put their own in.
+    static var noticesAnswer: ((@escaping (AppGuideContent.Access) -> Void) -> Void)? = bundled ? { done in
+        UNUserNotificationCenter.current().getNotificationSettings { s in done(s.authorizationStatus == .notDetermined ? .notAsked : s.authorizationStatus == .denied ? .refused : .granted) }
+    } : nil
+    /// Goes on once the system has said whether notifications are given. 2027-01-02: the guide decided before that, on "nothing is missing",
+    /// so an update that brought notifications never asked for them. A system that says nothing for three seconds is not waited for.
+    static func settle(_ permissions: [Self], then: @escaping () -> Void) {
+        guard notices == nil, !AppGuide.offscreen, let noticesAnswer, permissions.contains(where: { $0.id == "notifications" }) else { return then() }
+        var waiting = true
+        func go() { if waiting { waiting = false; then() } }
+        noticesAnswer { now in DispatchQueue.main.async { notices = now; go() } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: go)
+    }
     /// Telling another app what to do (Apple events): one question for each app. That app has to run to be asked about, so asking starts it in the background.
     static func automation(_ app: String, name: String, _ why: String, needed: Bool = false) -> Self {
         let id = "automation." + app
@@ -175,6 +185,9 @@ enum AppGuide {
     /// (at login, after an update) waits until its owner comes to it, unless it cannot work without what is missing. Opening
     /// what hangs in the menu bar counts too: that makes a window key without making the app active.
     static func showOnFirstLaunch(over window: NSWindow?) {
+        AppGuideContent.Permission.settle(content?.permissions ?? []) { decide(over: window) }
+    }
+    private static func decide(over window: NSWindow?) {
         guard due, !offscreen else { if due { requests += 1 }; return }
         if NSApp.isActive || (content?.permissions.contains { $0.needed && $0.state() != .granted } ?? false) { return show(over: window) }
         guard coming.isEmpty else { return }
@@ -307,7 +320,10 @@ enum AppGuide {
         guard getppid() == 1 else { return [:] }
         for p in permissions { _ = p.state() }
         // Notifications and automation answer a moment later.
-        if permissions.contains(where: { $0.id == "notifications" || $0.id.hasPrefix("automation.") }) { RunLoop.main.run(until: Date().addingTimeInterval(1)) }
+        var settled = false
+        AppGuideContent.Permission.settle(permissions) { settled = true }
+        while !settled { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        if permissions.contains(where: { $0.id.hasPrefix("automation.") }) { RunLoop.main.run(until: Date().addingTimeInterval(1)) }
         return Dictionary(permissions.map { ($0.id, $0.state() == .granted) }, uniquingKeysWith: { a, _ in a })
     }
 
