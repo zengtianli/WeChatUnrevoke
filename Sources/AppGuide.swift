@@ -105,9 +105,9 @@ extension AppGuideContent.Permission {
                     DispatchQueue.main.async {
                         looking.remove(app)
                         switch answer { case noErr: AppGuide.defaults.set(true, forKey: "appGuide.given." + id); controls[app] = .granted
-                        case OSStatus(errAEEventNotPermitted): controls[app] = .refused
-                        case OSStatus(procNotFound): controls[app] = said() // not running
-                        default: controls[app] = .notAsked }
+                        case OSStatus(errAEEventNotPermitted): AppGuide.defaults.set(false, forKey: "appGuide.given." + id); controls[app] = .refused
+                        case -1744: AppGuide.defaults.set(false, forKey: "appGuide.given." + id); controls[app] = .notAsked // errAEEventWouldRequireUserConsent
+                        default: controls[app] = said() } // not running (procNotFound), or an answer that says neither yes nor no
                     }
                 }
             }
