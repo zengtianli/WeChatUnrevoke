@@ -55,20 +55,30 @@ extension AppGuideContent.Permission {
             asked("input"); _ = CGRequestListenEventAccess()
         })
     }
-    /// Nothing asks for this one: the system only has its switch. `probe` is a file that can be read only with it. Not every Mac has it
-    /// (Safari never used, moved by a system update), so a missing one is no refusal: the system's own file answers then, and when that says nothing either, nothing is missing.
-    static func fullDisk(_ why: String, needed: Bool = false, probe: String = "Library/Safari/History.db") -> Self {
-        .init(id: "disk", symbol: "internaldrive", title: t("Full Disk Access", "完全磁盘访问"), why: why, needed: needed, pane: "Privacy_AllFiles", state: {
-            (readable(NSHomeDirectory() + "/" + probe) ?? readable(systemProbe) ?? true) ? .granted : .refused
-        }, ask: { AppGuide.settings("Privacy_AllFiles") })
+    /// Nothing asks for this one: the system only has its switch. An app that decides the same thing elsewhere (a banner, a settings row,
+    /// its own engine) adds `.given { its answer }`, so that the two never disagree.
+    static func fullDisk(_ why: String, needed: Bool = false) -> Self {
+        .init(id: "disk", symbol: "internaldrive", title: t("Full Disk Access", "完全磁盘访问"), why: why, needed: needed, pane: "Privacy_AllFiles",
+              state: { diskAccess ? .granted : .refused }, ask: { AppGuide.settings("Privacy_AllFiles") })
     }
+    /// The app's own answer instead of the one looked up here. 2027-01-02: Sift's engine said "given" while its guide, which looked at another
+    /// file, went on asking for what the owner had given.
+    func given(_ own: @escaping () -> Bool) -> Self {
+        .init(id: id, symbol: symbol, title: title, why: why, needed: needed, pane: pane, state: {
+            if own() { return .granted }
+            let seen = state(); return seen == .granted ? .refused : seen
+        }, ask: ask)
+    }
+    /// Whether this app has Full Disk Access, for the app's own use too. macOS moves the files it protects and not every Mac has each of them,
+    /// so a missing one says nothing and the next is looked at; when none says anything, nothing is missing.
+    static var diskAccess: Bool { diskProbes.lazy.compactMap(readable).first ?? true }
+    /// Files read only with Full Disk Access; the last one is on every Mac. Tests put their own in.
+    static var diskProbes = [NSHomeDirectory() + "/Library/Safari/History.db", "/Library/Application Support/com.apple.TCC/TCC.db"]
     /// Whether the system lets this app read the file; nil when opening it says nothing about that (no such file).
     static func readable(_ path: String) -> Bool? {
         let file = Darwin.open(path, O_RDONLY); if file >= 0 { Darwin.close(file); return true }
         return errno == EPERM || errno == EACCES ? false : nil
     }
-    /// On every Mac, and read only with Full Disk Access. Tests put their own in.
-    static var systemProbe = "/Library/Application Support/com.apple.TCC/TCC.db"
     static func notifications(_ why: String, needed: Bool = false, options: UNAuthorizationOptions = [.alert, .sound, .badge]) -> Self {
         .init(id: "notifications", symbol: "bell.badge", title: t("Notifications", "通知"), why: why, needed: needed, pane: "com.apple.Notifications-Settings.extension?id=" + (Bundle.main.bundleIdentifier ?? ""), state: {
             guard bundled else { return .notAsked }
@@ -282,14 +292,23 @@ enum AppGuide {
             return emit(["ok": false, "command": "guide " + action, "error": ["code": "usage", "message": "未知子命令：\(action)（status | reset | seen | picture）"]],
                         "未知子命令：\(action)（status | reset | seen | picture）", code: 2)
         }
-        let manual = manualURL
+        let manual = manualURL, given = action == "status" ? askedAsApp(content.permissions) : [:]
         let body: [String: Any] = ["ok": true, "command": "guide " + action, "seen": seen, "title": content.title,
                                    "sentences": content.sentences, "steps": content.steps.map { ["title": $0.title, "detail": $0.detail, "try": $0.action != nil] as [String: Any] },
-                                   // Whether they are given is not said here: a command runs with the terminal's permissions, not the app's.
-                                   "permissions": content.permissions.map { ["id": $0.id, "title": $0.title, "why": $0.why, "needed": $0.needed] as [String: Any] },
+                                   "permissions": content.permissions.map { ["id": $0.id, "title": $0.title, "why": $0.why, "needed": $0.needed, "given_to_this_app": given[$0.id] ?? NSNull()] as [String: Any] },
                                    "manual": manual?.path ?? NSNull(), "manual_found": manual.map { FileManager.default.fileExists(atPath: $0.path) } ?? false]
         let text = "首次引导：\(seen ? "已看过" : "下次打开时显示")；步骤 \(content.steps.map(\.title).joined(separator: " → "))；要的权限 \(content.permissions.isEmpty ? "无" : content.permissions.map(\.title).joined(separator: "、"))；使用说明：\(manual?.path ?? "无")"
         return emit(body, text)
+    }
+
+    /// What the guide would show for each permission. Only when the system started this process itself (`open -n -g App --args guide status --json`):
+    /// a command typed in a terminal has the terminal's permissions, not the app's, and says null. `lint-guide.py live` asks this way.
+    private static func askedAsApp(_ permissions: [AppGuideContent.Permission]) -> [String: Any] {
+        guard getppid() == 1 else { return [:] }
+        for p in permissions { _ = p.state() }
+        // Notifications and automation answer a moment later.
+        if permissions.contains(where: { $0.id == "notifications" || $0.id.hasPrefix("automation.") }) { RunLoop.main.run(until: Date().addingTimeInterval(1)) }
+        return Dictionary(permissions.map { ($0.id, $0.state() == .granted) }, uniquingKeysWith: { a, _ in a })
     }
 
     /// The guide as a picture, drawn off screen; nothing is asked. Nil when it could not be written.
