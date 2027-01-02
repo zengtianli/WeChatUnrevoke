@@ -518,7 +518,7 @@ final class AppLifecycleUI: NSObject {
         titles.orientation = .vertical; titles.alignment = .leading; titles.spacing = 2
         let header = NSStackView(views: [icon, titles])
         header.spacing = 12; header.alignment = .centerY; header.edgeInsets = NSEdgeInsets(top: 0, left: 4, bottom: 2, right: 0)
-        status.stringValue = LifecycleText.pick("Check when you like, or turn on automatic checks below. Automatic actions are off by default.", "按需检查，或在下方开启自动检查。自动行为默认关闭。")
+        status.stringValue = LifecycleText.pick("Check now, or choose below what happens on its own.", "可以现在就查；要不要自动检查、下载、安装，在下面选。")
         if let unfinishedUpgrade { status.stringValue = unfinishedUpgrade }
         updateButton.target = self; updateButton.action = #selector(checkUpdates)
         installButton.target = self; installButton.action = #selector(upgrade)
