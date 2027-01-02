@@ -1,5 +1,6 @@
 import Foundation
 import CryptoKit
+import AppKit
 
 // =============================================================================
 // Engine — 内嵌 `wechattweak` 命令行的薄封装
@@ -145,6 +146,13 @@ actor Engine {
     /// 而不是拿正在用的微信当试验田。没有这个接缝，写入路径就只能靠「看着对」。
     static var weChatPath: String {
         UserDefaults.standard.string(forKey: "weChatPath") ?? defaultWeChatPath
+    }
+
+    /// WeChat is installed, only not in /Applications (still in its disk image, in ~/Applications). A path set by hand is taken at its word.
+    static func weChatElsewhere(at path: String = weChatPath,
+                                found: URL? = NSWorkspace.shared.urlForApplication(withBundleIdentifier: wechatBundleID)) -> String? {
+        guard path == defaultWeChatPath, let found, found.path != path, !found.path.contains("/.Trash/") else { return nil }
+        return found.path
     }
 
     /// 第二个微信（多开副本）：固定一个位置、一个包名。包名同时决定它的数据目录

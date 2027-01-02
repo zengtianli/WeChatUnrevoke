@@ -795,6 +795,10 @@ enum NativeUISelfTest {
             && unchecked.primaryAction == .downloadWeChat && unchecked.detailsNeedAttention
             && unchecked.diagnosticsReport?.contains("overall        : unavailable") == true
         try FileManager.default.moveItem(at: moved, to: missing)
+        let home = URL(fileURLWithPath: "/Users/x/Applications/WeChat.app"), usual = Engine.defaultWeChatPath
+        checks["wechat_in_another_folder_is_not_missing"] = Engine.weChatElsewhere(at: usual, found: home) == home.path
+            && Engine.weChatElsewhere(at: usual, found: nil) == nil && Engine.weChatElsewhere(at: expectedPath, found: home) == nil
+            && Engine.weChatElsewhere(at: usual, found: URL(fileURLWithPath: "/Users/x/.Trash/WeChat.app")) == nil
         let target = ReapplyNotification.Target(build: "90001", path: expectedPath)
         checks["notification_reapply_requires_explicit_action_and_matching_category"] =
             ReapplyNotification.Target(action: ReapplyNotification.actionID, category: ReapplyNotification.categoryID,

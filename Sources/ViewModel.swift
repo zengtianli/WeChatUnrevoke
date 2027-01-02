@@ -261,8 +261,10 @@ final class AppModel: ObservableObject {
         let generation = writeGeneration
         guard FileManager.default.fileExists(atPath: Engine.weChatPath) else {
             status = nil
-            checkIssue = .missingWeChat
-            errorMessage = L.err_noWeChat
+            // Installed somewhere else is not missing: say where, and offer the check again instead of a download.
+            let elsewhere = Engine.weChatElsewhere()
+            checkIssue = elsewhere == nil ? .missingWeChat : .failed
+            errorMessage = elsewhere.map(L.err_weChatElsewhere) ?? L.err_noWeChat
             return
         }
         // 指纹取在体检之前：体检期间包若又变了，下一跳会看到不同的指纹再查一次。

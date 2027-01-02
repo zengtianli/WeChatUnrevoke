@@ -2874,6 +2874,23 @@
         }
       }
     },
+    "WeChat is at %@. Move it to the Applications folder, then check again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WeChat is at %@. Move it to the Applications folder, then check again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "微信在 %@。把它移到“应用程序”文件夹里，再点“重新检查”。"
+          }
+        }
+      }
+    },
     "WeChat is on a read-only location (opened straight from the disk image, or translocated). Drag WeChat into Applications and use that copy.": {
       "extractionState": "manual",
       "localizations": {
