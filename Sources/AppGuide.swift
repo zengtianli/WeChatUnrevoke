@@ -55,12 +55,20 @@ extension AppGuideContent.Permission {
             asked("input"); _ = CGRequestListenEventAccess()
         })
     }
-    /// Nothing asks for this one: the system only has its switch. `probe` is a file that can be read only with it.
+    /// Nothing asks for this one: the system only has its switch. `probe` is a file that can be read only with it. Not every Mac has it
+    /// (Safari never used, moved by a system update), so a missing one is no refusal: the system's own file answers then, and when that says nothing either, nothing is missing.
     static func fullDisk(_ why: String, needed: Bool = false, probe: String = "Library/Safari/History.db") -> Self {
         .init(id: "disk", symbol: "internaldrive", title: t("Full Disk Access", "完全磁盘访问"), why: why, needed: needed, pane: "Privacy_AllFiles", state: {
-            let file = open(NSHomeDirectory() + "/" + probe, O_RDONLY); if file >= 0 { Darwin.close(file) }; return file >= 0 ? .granted : .refused
+            (readable(NSHomeDirectory() + "/" + probe) ?? readable(systemProbe) ?? true) ? .granted : .refused
         }, ask: { AppGuide.settings("Privacy_AllFiles") })
     }
+    /// Whether the system lets this app read the file; nil when opening it says nothing about that (no such file).
+    static func readable(_ path: String) -> Bool? {
+        let file = Darwin.open(path, O_RDONLY); if file >= 0 { Darwin.close(file); return true }
+        return errno == EPERM || errno == EACCES ? false : nil
+    }
+    /// On every Mac, and read only with Full Disk Access. Tests put their own in.
+    static var systemProbe = "/Library/Application Support/com.apple.TCC/TCC.db"
     static func notifications(_ why: String, needed: Bool = false, options: UNAuthorizationOptions = [.alert, .sound, .badge]) -> Self {
         .init(id: "notifications", symbol: "bell.badge", title: t("Notifications", "通知"), why: why, needed: needed, pane: "com.apple.Notifications-Settings.extension?id=" + (Bundle.main.bundleIdentifier ?? ""), state: {
             guard bundled else { return .notAsked }
